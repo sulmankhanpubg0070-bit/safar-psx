@@ -11,6 +11,7 @@ import org.jsoup.select.Elements;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -67,7 +68,7 @@ final class PsxDataScraper {
             data.intradayChartError = error.getMessage();
         }
         try {
-            data.news = fetchPsxNotices(requestId, cookies);
+            data.news.addAll(fetchPsxNotices(requestId, cookies));
         } catch (IOException error) {
             data.newsError = error.getMessage();
         }
@@ -270,7 +271,7 @@ final class PsxDataScraper {
                 .data("date_to", "")
                 .data("page", "annc")
                 .timeout(20000)
-                .post()
+                .execute()
                 .body();
         Document fragment = Jsoup.parseBodyFragment(body);
         List<Notice> notices = new ArrayList<>();
@@ -428,7 +429,11 @@ final class PsxDataScraper {
 
     private static void readMap(JSONObject source, Map<String, String> target) {
         if (source == null) return;
-        for (String key : source.keySet()) target.put(key, source.optString(key));
+        Iterator<String> keys = source.keys();
+        while (keys.hasNext()) {
+            String key = keys.next();
+            target.put(key, source.optString(key));
+        }
     }
 
     private static JSONArray noticesToJson(List<Notice> notices) throws JSONException {
