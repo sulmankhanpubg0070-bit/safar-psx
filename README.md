@@ -8,6 +8,8 @@ The Android project is under `android/`. Its native screen includes the KSE-100 
 
 GitHub Actions builds an installable APK when a `v*` tag is pushed. APK changes are released as new downloads in [GitHub Releases](https://github.com/sulmankhanpubg0070-bit/safar-psx/releases/latest). Android does not allow sideloaded APKs to install updates silently; users need to download and install each new APK.
 
+The first native release replaces the older WebView APK. If you installed v1.0.0, uninstall it before installing the native APK. Debug APKs are signed by CI, so later builds may also require uninstalling the previous build before installing the new one.
+
 The APK reads the public PSX website directly and needs an internet connection to refresh prices. Market pages can change, and PSX data may be delayed or incomplete.
 
 ## Optional landing page
