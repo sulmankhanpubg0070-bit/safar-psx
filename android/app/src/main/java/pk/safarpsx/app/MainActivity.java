@@ -116,6 +116,7 @@ public class MainActivity extends Activity {
     private TextView rangeValue;
     private TextView updatedAt;
     private TextView refreshButton;
+    private TextView portfolioRefreshButton;
     private TextView resultCount;
     private TextView stocksTitle;
     private String direction = "all";
@@ -140,7 +141,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         getWindow().setStatusBarColor(NAVY_DARK);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            getWindow().setNavigationBarColor(BACKGROUND);
+            getWindow().setNavigationBarColor(PANEL);
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         } else {
             getWindow().setNavigationBarColor(NAVY_DARK);
@@ -248,10 +249,10 @@ public class MainActivity extends Activity {
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(16), dp(10), dp(14), dp(4));
 
-        TextView brandMark = label("SP", 14, Color.rgb(94, 234, 212), true);
+        TextView brandMark = label("SP", 12, Color.rgb(94, 234, 212), true);
         brandMark.setGravity(Gravity.CENTER);
         brandMark.setBackground(rounded(Color.argb(35, 255, 255, 255), 10, Color.argb(70, 255, 255, 255)));
-        header.addView(brandMark, margins(dp(38), dp(38), 0, 0, 10, 0));
+        header.addView(brandMark, margins(dp(30), dp(30), 0, 0, 8, 0));
 
         LinearLayout brand = vertical();
         LinearLayout brandName = horizontal();
@@ -261,17 +262,12 @@ public class MainActivity extends Activity {
         brand.addView(label("Your Wealth Journey", 10, Color.rgb(203, 213, 225), false));
         header.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
 
-        refreshButton = buttonText("↻", Color.argb(30, 255, 255, 255), Color.WHITE);
-        refreshButton.setTextSize(20);
-        refreshButton.setContentDescription("Refresh market data");
-        refreshButton.setOnClickListener(v -> refreshMarket(true));
-        header.addView(refreshButton, margins(dp(40), dp(40), 0, 0, 8, 0));
-
         TextView settingsButton = buttonText("⚙", Color.argb(30, 255, 255, 255), Color.WHITE);
         settingsButton.setTextSize(18);
         settingsButton.setContentDescription("Settings");
         settingsButton.setOnClickListener(v -> showSettings());
-        header.addView(settingsButton, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        settingsButton.setPadding(dp(6), dp(6), dp(6), dp(6));
+        header.addView(settingsButton, new LinearLayout.LayoutParams(dp(34), dp(34)));
         headerContainer.addView(header);
 
         LinearLayout headerMeta = horizontal();
@@ -304,7 +300,7 @@ public class MainActivity extends Activity {
         addNavItem(bottomNav, "market", "📈", "Market");
         addNavItem(bottomNav, "watchlist", "★", "Saved");
         addNavItem(bottomNav, "checklist", "✅", "Checklist");
-        root.addView(bottomNav, margins(-1, dp(62), 0, 0, 0, 0));
+        root.addView(bottomNav, margins(-1, dp(54), 0, 0, 0, 0));
 
         selectTab("portfolio");
     }
@@ -317,7 +313,17 @@ public class MainActivity extends Activity {
         scroll.addView(page);
 
         LinearLayout indexCard = cardContainer();
-        indexCard.addView(label("KSE-100 INDEX", 10, MUTED, true));
+        LinearLayout indexTitleRow = horizontal();
+        indexTitleRow.setGravity(Gravity.CENTER_VERTICAL);
+        indexTitleRow.addView(label("KSE-100 INDEX", 10, MUTED, true),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        refreshButton = buttonText("↻", TEAL_SOFT, TEAL);
+        refreshButton.setTextSize(16);
+        refreshButton.setContentDescription("Refresh market data");
+        refreshButton.setOnClickListener(v -> refreshMarket(true));
+        indexTitleRow.addView(refreshButton, new LinearLayout.LayoutParams(dp(36), dp(32)));
+        refreshButton.setPadding(dp(4), 0, dp(4), 0);
+        indexCard.addView(indexTitleRow);
         LinearLayout indexLine = horizontal();
         indexLine.setGravity(Gravity.CENTER_VERTICAL);
         indexValue = label("--", 25, TEXT, true);
@@ -428,6 +434,7 @@ public class MainActivity extends Activity {
                 saveChecklist();
             });
         }
+
         page.addView(checklistCard);
         return scroll;
     }
@@ -476,7 +483,7 @@ public class MainActivity extends Activity {
 
     private LinearLayout cardContainer() {
         LinearLayout card = vertical();
-        card.setPadding(dp(14), dp(13), dp(14), dp(13));
+        card.setPadding(dp(12), dp(11), dp(12), dp(11));
         card.setBackground(rounded(PANEL, 16, BORDER));
         card.setElevation(dp(2));
         return card;
@@ -550,14 +557,6 @@ public class MainActivity extends Activity {
         }
 
         LinearLayout summary = cardContainer();
-        LinearLayout titleRow = horizontal();
-        titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        titleRow.addView(label("Portfolio", 19, TEXT, true),
-                new LinearLayout.LayoutParams(0, -2, 1));
-        TextView addButton = buttonText("+  Add holding", TEAL, Color.WHITE);
-        addButton.setOnClickListener(v -> showHoldingEditor(null));
-        titleRow.addView(addButton);
-        summary.addView(titleRow, margins(-1, -2, 0, 0, 0, 12));
         summary.addView(label("TOTAL PORTFOLIO VALUE", 9, MUTED, true));
         String valueText;
         if (holdings.isEmpty()) {
@@ -572,25 +571,35 @@ public class MainActivity extends Activity {
         summary.addView(label(valueText, 24, TEXT, true), margins(-1, -2, 0, 3, 0, 6));
 
         LinearLayout badges = horizontal();
+        String performanceText;
+        if (holdings.isEmpty()) {
+            performanceText = "Add a position to track performance";
+        } else if (pricedHoldings == 0) {
+            performanceText = "Waiting for PSX prices";
+        } else {
+            performanceText = (pricedValue - pricedCost >= 0 ? "+" : "-")
+                    + "PKR " + format(Math.abs(pricedValue - pricedCost))
+                    + "  (" + formatPercent((pricedValue - pricedCost) / pricedCost * 100) + "%)";
+        }
         TextView performance = label(
-                pricedHoldings == 0 ? "Add a position to track performance"
-                        : ((pricedValue - pricedCost >= 0 ? "+" : "-")
-                        + "PKR " + format(Math.abs(pricedValue - pricedCost))
-                        + "  (" + formatPercent(pricedCost == 0 ? 0
-                        : (pricedValue - pricedCost) / pricedCost * 100) + "%)"),
+                performanceText,
                 10,
                 pricedHoldings == 0 ? MUTED : (pricedValue >= pricedCost ? GREEN : RED),
                 true
         );
         performance.setPadding(dp(8), dp(4), dp(8), dp(4));
-        performance.setMaxWidth(getResources().getDisplayMetrics().widthPixels - dp(56));
         performance.setMaxLines(2);
+        performance.setEllipsize(android.text.TextUtils.TruncateAt.END);
         performance.setBackground(rounded(
                 pricedHoldings == 0 ? PANEL_LIGHT : (pricedValue >= pricedCost ? GREEN_BG : RED_BG),
                 14,
                 pricedHoldings == 0 ? BORDER : (pricedValue >= pricedCost ? GREEN_BG : RED_BG)
         ));
-        badges.addView(performance);
+        badges.addView(performance, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView localBadge = label("Local portfolio", 10, GOLD, true);
+        localBadge.setPadding(dp(8), dp(4), dp(8), dp(4));
+        localBadge.setBackground(rounded(GOLD_SOFT, 14, GOLD_SOFT));
+        badges.addView(localBadge, margins(-2, -2, 6, 0, 0, 0));
         summary.addView(badges, margins(-1, -2, 0, 0, 0, 10));
 
         LinearLayout miniMetrics = horizontal();
@@ -602,30 +611,34 @@ public class MainActivity extends Activity {
         miniMetrics.addView(miniMetric("POSITIONS", String.valueOf(holdings.size())),
                 positionsParams);
         summary.addView(miniMetrics);
-        String coverage = holdings.isEmpty() ? "Add your shares and average buy price to get started."
-                : pricedHoldings + " of " + holdings.size() + " positions matched to current PSX prices.";
-        summary.addView(label(coverage, 10, MUTED, false), margins(-1, -2, 0, 9, 0, 0));
-        if (!stocks.isEmpty()) {
-            String snapshotTime = new SimpleDateFormat("dd MMM, hh:mm a", Locale.US)
-                    .format(new Date(market.updatedAt));
-            summary.addView(label("PSX snapshot: " + snapshotTime + " · prices may be delayed.",
-                    9, MUTED, false), margins(-1, -2, 0, 4, 0, 0));
-        }
         portfolioContent.addView(summary, margins(-1, -2, 0, 0, 0, 12));
 
-        LinearLayout helperBanner = horizontal();
-        helperBanner.setGravity(Gravity.CENTER_VERTICAL);
-        helperBanner.setPadding(dp(12), dp(10), dp(12), dp(10));
-        helperBanner.setBackground(rounded(TEAL_SOFT, 13, Color.rgb(190, 235, 230)));
-        helperBanner.addView(label("Portfolio positions are private and stored only on this phone.",
-                10, TEAL, true), new LinearLayout.LayoutParams(-1, -2));
-        portfolioContent.addView(helperBanner, margins(-1, -2, 0, 0, 0, 14));
+        LinearLayout marketBanner = horizontal();
+        marketBanner.setGravity(Gravity.CENTER_VERTICAL);
+        marketBanner.setPadding(dp(12), dp(9), dp(10), dp(9));
+        marketBanner.setBackground(rounded(GOLD_SOFT, 13, Color.rgb(245, 210, 145)));
+        LinearLayout marketBannerCopy = vertical();
+        marketBannerCopy.addView(label("Free PSX market data", 11, GOLD, true));
+        String marketBannerDetail = stocks.isEmpty() ? "Waiting for public prices"
+                : "Updated " + new SimpleDateFormat("hh:mm a", Locale.US).format(new Date(market.updatedAt))
+                + " · may be delayed";
+        marketBannerCopy.addView(label(marketBannerDetail, 9, MUTED, false));
+        marketBanner.addView(marketBannerCopy, new LinearLayout.LayoutParams(0, -2, 1));
+        portfolioRefreshButton = buttonText("Refresh", Color.rgb(245, 158, 11), Color.WHITE);
+        portfolioRefreshButton.setTextSize(10);
+        portfolioRefreshButton.setOnClickListener(v -> refreshMarket(true));
+        marketBanner.addView(portfolioRefreshButton);
+        portfolioContent.addView(marketBanner, margins(-1, -2, 0, 0, 0, 12));
 
         LinearLayout sectionHeader = horizontal();
         sectionHeader.setGravity(Gravity.CENTER_VERTICAL);
-        sectionHeader.addView(label("Your holdings", 15, TEXT, true),
+        sectionHeader.addView(label("Holdings", 15, TEXT, true),
                 new LinearLayout.LayoutParams(0, -2, 1));
-        sectionHeader.addView(label(holdings.size() + " positions", 10, MUTED, false));
+        TextView addButton = buttonText("+ Add", TEAL, Color.WHITE);
+        addButton.setTextSize(10);
+        addButton.setPadding(dp(9), dp(5), dp(9), dp(5));
+        addButton.setOnClickListener(v -> showHoldingEditor(null));
+        sectionHeader.addView(addButton);
         portfolioContent.addView(sectionHeader, margins(-1, -2, 0, 0, 0, 8));
 
         if (holdings.isEmpty()) {
@@ -653,7 +666,7 @@ public class MainActivity extends Activity {
 
     private LinearLayout miniMetric(String title, String value) {
         LinearLayout box = vertical();
-        box.setPadding(dp(9), dp(8), dp(7), dp(8));
+        box.setPadding(dp(8), dp(6), dp(7), dp(6));
         box.setBackground(rounded(PANEL_LIGHT, 11, BORDER));
         box.addView(label(title, 8, MUTED, true));
         box.addView(label(value, 11, TEXT, true), margins(-1, -2, 0, 3, 0, 0));
@@ -694,17 +707,18 @@ public class MainActivity extends Activity {
         card.addView(topRow);
 
         LinearLayout metrics = horizontal();
-        metrics.setPadding(0, dp(9), 0, 0);
+        metrics.setPadding(0, 0, 0, 0);
         metrics.setBackgroundColor(Color.TRANSPARENT);
         addHoldingMetric(metrics, "SHARES", formatQuantity(holding.shares));
         addHoldingMetric(metrics, "AVG BUY", format(holding.averageCost));
         String liveValue = stock == null || stock.current <= 0
                 ? "Unavailable" : "PKR " + format(holding.shares * stock.current);
-        addHoldingMetric(metrics, "LIVE VALUE", liveValue);
+        View divider = new View(this);
+        divider.setBackgroundColor(BORDER);
+        card.addView(divider, margins(-1, dp(1), 0, dp(6), 0, 6));
+        addHoldingMetric(metrics, "VALUE", liveValue);
         card.addView(metrics);
 
-        TextView editHint = label("Tap to edit or remove", 9, MUTED, false);
-        card.addView(editHint, margins(-1, -2, 0, 7, 0, 0));
         card.setOnClickListener(v -> showHoldingEditor(holding));
         return card;
     }
@@ -1010,10 +1024,7 @@ public class MainActivity extends Activity {
     private void refreshMarket(boolean showMessage) {
         if (loading) return;
         loading = true;
-        if (refreshButton != null) {
-            refreshButton.setText("…");
-            refreshButton.setEnabled(false);
-        }
+        setRefreshControls(true);
         executor.execute(() -> {
             try {
                 Connection.Response homeResponse = Jsoup.connect(HOME_URL)
@@ -1047,10 +1058,7 @@ public class MainActivity extends Activity {
                     loading = false;
                     updateHeader();
                     render();
-                    if (refreshButton != null) {
-                        refreshButton.setText("↻");
-                        refreshButton.setEnabled(true);
-                    }
+                    setRefreshControls(false);
                     if (showMessage) Toast.makeText(this, "PSX data updated", Toast.LENGTH_SHORT).show();
                 });
             } catch (IOException | RuntimeException error) {
@@ -1065,10 +1073,7 @@ public class MainActivity extends Activity {
                 }
                 runOnUiThread(() -> {
                     loading = false;
-                    if (refreshButton != null) {
-                        refreshButton.setText("↻");
-                        refreshButton.setEnabled(true);
-                    }
+                    setRefreshControls(false);
                     if (stocks.isEmpty()) {
                         Toast.makeText(this, message, Toast.LENGTH_LONG).show();
                     } else {
@@ -1077,6 +1082,17 @@ public class MainActivity extends Activity {
                 });
             }
         });
+    }
+
+    private void setRefreshControls(boolean refreshing) {
+        if (refreshButton != null) {
+            refreshButton.setText(refreshing ? "…" : "↻");
+            refreshButton.setEnabled(!refreshing);
+        }
+        if (portfolioRefreshButton != null) {
+            portfolioRefreshButton.setText(refreshing ? "…" : "Refresh");
+            portfolioRefreshButton.setEnabled(!refreshing);
+        }
     }
 
     private Market parseMarket(Document summary, Document home) {
