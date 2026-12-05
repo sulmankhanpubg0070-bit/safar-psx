@@ -6,11 +6,12 @@
         <item name="android:colorAccent">@color/colorAccent</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:forceDarkAllowed">false</item>
+        <item name="android:windowBackground">@color/colorBackground</item>
     </style>
 
     <style name="AppTheme.NoActionBarLaunch" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:colorAccent">@color/colorAccent</item>
-        <item name="android:background">@color/colorPrimaryDark</item>
         <item name="android:forceDarkAllowed">false</item>
+        <item name="android:windowBackground">@color/colorBackground</item>
     </style>
 </resources>

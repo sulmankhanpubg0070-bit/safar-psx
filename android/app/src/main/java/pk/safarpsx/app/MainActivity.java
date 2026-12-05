@@ -139,6 +139,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        disableForceDark(getWindow().getDecorView());
         getWindow().setStatusBarColor(NAVY_DARK);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             getWindow().setNavigationBarColor(PANEL);
@@ -280,6 +281,7 @@ public class MainActivity extends Activity {
         root.addView(headerContainer, margins(-1, -2, 0, 0, 0, 0));
 
         contentFrame = new FrameLayout(this);
+        disableForceDark(contentFrame);
         LinearLayout.LayoutParams contentParams = new LinearLayout.LayoutParams(-1, 0, 1);
         contentParams.topMargin = -dp(22);
         root.addView(contentFrame, contentParams);
@@ -307,6 +309,7 @@ public class MainActivity extends Activity {
 
     private ScrollView buildMarketPage() {
         ScrollView scroll = new ScrollView(this);
+        disableForceDark(scroll);
         scroll.setFillViewport(true);
         LinearLayout page = vertical();
         page.setPadding(dp(14), dp(12), dp(14), dp(22));
@@ -348,6 +351,7 @@ public class MainActivity extends Activity {
         page.addView(stocksTitle, margins(-1, -2, 0, 0, 0, 8));
 
         searchInput = new EditText(this);
+        disableForceDark(searchInput);
         searchInput.setSingleLine(true);
         searchInput.setTextColor(TEXT);
         searchInput.setHintTextColor(MUTED);
@@ -372,6 +376,7 @@ public class MainActivity extends Activity {
         LinearLayout sorting = horizontal();
         sorting.addView(label("Sort:", 11, MUTED, false), centeredParams());
         sortSpinner = new Spinner(this);
+        disableForceDark(sortSpinner);
         ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
                 android.R.layout.simple_spinner_item,
                 new String[]{"Most active", "Price", "Change", "Name"});
@@ -400,6 +405,7 @@ public class MainActivity extends Activity {
 
     private ScrollView buildPortfolioPage() {
         ScrollView scroll = new ScrollView(this);
+        disableForceDark(scroll);
         scroll.setFillViewport(true);
         portfolioContent = vertical();
         portfolioContent.setPadding(dp(14), dp(12), dp(14), dp(22));
@@ -409,6 +415,7 @@ public class MainActivity extends Activity {
 
     private ScrollView buildChecklistPage() {
         ScrollView scroll = new ScrollView(this);
+        disableForceDark(scroll);
         scroll.setFillViewport(true);
         LinearLayout page = vertical();
         page.setPadding(dp(14), dp(12), dp(14), dp(22));
@@ -423,6 +430,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < CHECKLIST_ITEMS.length; i++) {
             final int itemIndex = i;
             CheckBox item = new CheckBox(this);
+            disableForceDark(item);
             item.setText(CHECKLIST_ITEMS[i]);
             item.setTextSize(13);
             item.setTextColor(TEXT);
@@ -735,6 +743,7 @@ public class MainActivity extends Activity {
         form.setPadding(dp(20), dp(4), dp(20), 0);
 
         EditText symbolInput = new EditText(this);
+        disableForceDark(symbolInput);
         symbolInput.setSingleLine(true);
         symbolInput.setHint("PSX symbol, e.g. OGDC");
         symbolInput.setTextSize(14);
@@ -747,6 +756,7 @@ public class MainActivity extends Activity {
         form.addView(symbolInput, margins(-1, dp(48), 0, 0, 0, 8));
 
         EditText sharesInput = new EditText(this);
+        disableForceDark(sharesInput);
         sharesInput.setSingleLine(true);
         sharesInput.setHint("Number of shares");
         sharesInput.setTextSize(14);
@@ -759,6 +769,7 @@ public class MainActivity extends Activity {
         form.addView(sharesInput, margins(-1, dp(48), 0, 0, 0, 8));
 
         EditText costInput = new EditText(this);
+        disableForceDark(costInput);
         costInput.setSingleLine(true);
         costInput.setHint("Average buy price (PKR)");
         costInput.setTextSize(14);
@@ -921,14 +932,17 @@ public class MainActivity extends Activity {
                         Toast.makeText(this, "Safar PSX is up to date.", Toast.LENGTH_SHORT).show();
                     }
                 });
-            } catch (IOException | JSONException | RuntimeException error) {
+            } catch (IOException | RuntimeException error) {
                 Log.w("SafarPSX", "Automatic update check failed.", error);
+                String detail = error.getMessage();
+                String message = detail == null || detail.trim().isEmpty()
+                        ? "Update check failed. Try again."
+                        : "Update check failed: " + detail;
                 runOnUiThread(() -> {
                     updateCheckInProgress = false;
                     if (userRequested) dismissUpdateProgress();
                     if (userRequested && !isFinishing() && !isDestroyed()) {
-                        Toast.makeText(this, "Could not check for updates. Check your connection and try again.",
-                                Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
                     }
                 });
             }
@@ -1370,23 +1384,30 @@ public class MainActivity extends Activity {
 
     private LinearLayout horizontal() {
         LinearLayout row = new LinearLayout(this);
+        disableForceDark(row);
         row.setOrientation(LinearLayout.HORIZONTAL);
         return row;
     }
 
     private LinearLayout vertical() {
         LinearLayout column = new LinearLayout(this);
+        disableForceDark(column);
         column.setOrientation(LinearLayout.VERTICAL);
         return column;
     }
 
     private TextView label(String value, int size, int color, boolean bold) {
         TextView view = new TextView(this);
+        disableForceDark(view);
         view.setText(value);
         view.setTextSize(size);
         view.setTextColor(color);
         if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         return view;
+    }
+
+    private void disableForceDark(View view) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) view.setForceDarkAllowed(false);
     }
 
     private TextView buttonText(String value, int background, int color) {

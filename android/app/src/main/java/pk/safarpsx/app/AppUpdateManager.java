@@ -6,10 +6,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInstaller;
 import android.os.Build;
-
-import org.json.JSONArray;
-import org.json.JSONException;
-import org.json.JSONObject;
+import android.util.Log;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -26,57 +23,52 @@ import java.security.NoSuchAlgorithmException;
 import java.util.Locale;
 
 final class AppUpdateManager {
-    private static final String RELEASE_API_URL =
-            "https://api.github.com/repos/sulmankhanpubg0070-bit/safar-psx/releases/latest";
+    private static final String RELEASE_LATEST_URL =
+            "https://github.com/sulmankhanpubg0070-bit/safar-psx/releases/latest";
+    private static final String RELEASE_TAG_PATH_PREFIX =
+            "/sulmankhanpubg0070-bit/safar-psx/releases/tag/";
     private static final String RELEASE_DOWNLOAD_PREFIX =
             "https://github.com/sulmankhanpubg0070-bit/safar-psx/releases/download/";
+    private static final String APK_ASSET_NAME = "app-release.apk";
     private static final long MAX_APK_SIZE = 50L * 1024 * 1024;
-    private static final int MAX_API_RESPONSE_SIZE = 1024 * 1024;
+    private static final int MAX_CHECKSUM_SIZE = 128;
 
     private AppUpdateManager() {}
 
-    static UpdateInfo checkForUpdate(String currentVersion) throws IOException, JSONException {
-        HttpURLConnection connection = openConnection(new URL(RELEASE_API_URL));
-        connection.setRequestProperty("Accept", "application/vnd.github+json");
-        connection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28");
+    static UpdateInfo checkForUpdate(String currentVersion) throws IOException {
+        HttpURLConnection connection = openConnection(new URL(RELEASE_LATEST_URL));
+        String version;
+        String tag;
         try {
             int status = connection.getResponseCode();
             if (status != HttpURLConnection.HTTP_OK) {
-                throw new IOException("GitHub release check returned HTTP " + status + ".");
+                throw new IOException("GitHub release page returned HTTP " + status + ".");
             }
 
-            JSONObject release = new JSONObject(readText(connection.getInputStream(), MAX_API_RESPONSE_SIZE));
-            String tag = release.optString("tag_name", "");
-            String version = tag.replaceFirst("^[vV]", "");
+            URL latestUrl = connection.getURL();
+            String path = latestUrl.getPath();
+            if (!"github.com".equalsIgnoreCase(latestUrl.getHost())
+                    || !path.startsWith(RELEASE_TAG_PATH_PREFIX)) {
+                throw new IOException("Could not identify the latest Safar PSX release.");
+            }
+            tag = path.substring(RELEASE_TAG_PATH_PREFIX.length());
+            if (tag.endsWith("/")) tag = tag.substring(0, tag.length() - 1);
+            version = tag.replaceFirst("^[vV]", "");
+            versionParts(version);
             if (compareVersions(version, currentVersion) <= 0) return null;
-
-            JSONArray assets = release.optJSONArray("assets");
-            if (assets == null) throw new IOException("GitHub release has no assets.");
-            for (int i = 0; i < assets.length(); i++) {
-                JSONObject asset = assets.getJSONObject(i);
-                String name = asset.optString("name", "");
-                if (!name.toLowerCase(Locale.US).endsWith(".apk")) continue;
-
-                String url = asset.optString("browser_download_url", "");
-                if (!url.startsWith(RELEASE_DOWNLOAD_PREFIX)) {
-                    throw new IOException("APK download URL is not from the Safar PSX release.");
-                }
-                long size = asset.optLong("size", -1);
-                String digest = asset.optString("digest", "");
-                if (size <= 0 || size > MAX_APK_SIZE || !digest.matches("(?i)^sha256:[0-9a-f]{64}$")) {
-                    throw new IOException("GitHub release APK metadata is invalid.");
-                }
-                return new UpdateInfo(version, url, digest.substring("sha256:".length()), size);
-            }
-            throw new IOException("GitHub release does not contain an APK.");
         } finally {
             connection.disconnect();
         }
+
+        String downloadUrl = RELEASE_DOWNLOAD_PREFIX + tag + "/" + APK_ASSET_NAME;
+        String checksum = fetchSha256(downloadUrl + ".sha256");
+        return new UpdateInfo(version, downloadUrl, checksum);
     }
 
     static File downloadAndVerify(Context context, UpdateInfo update) throws IOException {
         HttpURLConnection connection = openConnection(new URL(update.downloadUrl));
         File apk = new File(context.getCacheDir(), "safar-psx-update.apk");
+        boolean verified = false;
         try {
             int status = connection.getResponseCode();
             if (status != HttpURLConnection.HTTP_OK) {
@@ -98,13 +90,16 @@ final class AppUpdateManager {
                 output.flush();
             }
 
-            if (totalBytes != update.size || !toHex(digest.digest()).equalsIgnoreCase(update.sha256)) {
-                apk.delete();
+            if (totalBytes == 0 || !toHex(digest.digest()).equalsIgnoreCase(update.sha256)) {
                 throw new IOException("Downloaded APK failed its integrity check.");
             }
+            verified = true;
             return apk;
         } finally {
             connection.disconnect();
+            if (!verified && apk.exists() && !apk.delete()) {
+                Log.w("SafarPSX", "Could not remove incomplete update download.");
+            }
         }
     }
 
@@ -150,6 +145,23 @@ final class AppUpdateManager {
         connection.setUseCaches(false);
         connection.setRequestProperty("User-Agent", "SafarPSX-Android");
         return connection;
+    }
+
+    private static String fetchSha256(String url) throws IOException {
+        HttpURLConnection connection = openConnection(new URL(url));
+        try {
+            int status = connection.getResponseCode();
+            if (status != HttpURLConnection.HTTP_OK) {
+                throw new IOException("APK checksum download returned HTTP " + status + ".");
+            }
+            String checksum = readText(connection.getInputStream(), MAX_CHECKSUM_SIZE).trim();
+            if (!checksum.matches("(?i)^[0-9a-f]{64}$")) {
+                throw new IOException("APK checksum file is invalid.");
+            }
+            return checksum;
+        } finally {
+            connection.disconnect();
+        }
     }
 
     private static String readText(InputStream input, int maxBytes) throws IOException {
@@ -208,13 +220,11 @@ final class AppUpdateManager {
         final String version;
         final String downloadUrl;
         final String sha256;
-        final long size;
 
-        UpdateInfo(String version, String downloadUrl, String sha256, long size) {
+        UpdateInfo(String version, String downloadUrl, String sha256) {
             this.version = version;
             this.downloadUrl = downloadUrl;
             this.sha256 = sha256;
-            this.size = size;
         }
     }
 }
