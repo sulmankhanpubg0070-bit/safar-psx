@@ -10,6 +10,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -23,6 +24,7 @@ import android.widget.ArrayAdapter;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.jsoup.HttpStatusException;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -32,15 +34,18 @@ import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.jsoup.select.Elements;
 
+import java.io.IOException;
 import java.text.DecimalFormat;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -57,8 +62,9 @@ public class MainActivity extends Activity {
     private static final int GREEN = Color.rgb(53, 212, 155);
     private static final int RED = Color.rgb(255, 107, 122);
     private static final String PREFERENCES = "safar_psx";
-    private static final String SUMMARY_URL = "https://www.psx.com.pk/market-summary";
-    private static final String HOME_URL = "https://www.psx.com.pk/";
+    private static final String SUMMARY_URL = "https://dps.psx.com.pk/market-watch";
+    private static final String HOME_URL = "https://dps.psx.com.pk/";
+    private static final String USER_AGENT = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
     private static final long REFRESH_MS = 5 * 60 * 1000L;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -284,14 +290,24 @@ public class MainActivity extends Activity {
         if (refreshButton != null) refreshButton.setText("Loading...");
         executor.execute(() -> {
             try {
-                Connection connection = Jsoup.connect(SUMMARY_URL)
-                        .userAgent("Mozilla/5.0 (compatible; SafarPSX/1.0)")
+                Connection.Response homeResponse = Jsoup.connect(HOME_URL)
+                        .userAgent(USER_AGENT)
+                        .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
                         .header("Accept-Language", "en-PK,en;q=0.9")
-                        .timeout(20000);
-                Document summary = connection.get();
-                Document home = Jsoup.connect(HOME_URL)
-                        .userAgent("Mozilla/5.0 (compatible; SafarPSX/1.0)")
+                        .timeout(20000)
+                        .execute();
+                Document home = homeResponse.parse();
+                String requestId = match(home.html(), "\"_k\"\\s*:\\s*\"([^\"]+)\"", "");
+                if (requestId.isEmpty()) throw new IllegalStateException("PSX request token was missing.");
+
+                Document summary = Jsoup.connect(SUMMARY_URL)
+                        .userAgent(USER_AGENT)
+                        .header("Accept", "*/*")
                         .header("Accept-Language", "en-PK,en;q=0.9")
+                        .header("X-Requested-With", "XMLHttpRequest")
+                        .header("X-Req-Id", requestId)
+                        .referrer(HOME_URL)
+                        .cookies(homeResponse.cookies())
                         .timeout(20000)
                         .get();
                 Market next = parseMarket(summary, home);
@@ -308,12 +324,21 @@ public class MainActivity extends Activity {
                     if (refreshButton != null) refreshButton.setText("↻  Refresh");
                     if (showMessage) Toast.makeText(this, "PSX data updated", Toast.LENGTH_SHORT).show();
                 });
-            } catch (Exception error) {
+            } catch (IOException | RuntimeException error) {
+                Log.e("SafarPSX", "Failed to fetch PSX market data.", error);
+                String message;
+                if (error instanceof HttpStatusException) {
+                    message = "PSX Data Portal is temporarily unavailable. Try again later.";
+                } else if (error instanceof IOException) {
+                    message = "Couldn't reach PSX Data Portal. Check your connection and try again.";
+                } else {
+                    message = "PSX Data Portal response could not be read. Try again later.";
+                }
                 runOnUiThread(() -> {
                     loading = false;
                     if (refreshButton != null) refreshButton.setText("↻  Refresh");
                     if (stocks.isEmpty()) {
-                        Toast.makeText(this, "Could not load PSX data. Check your internet and try again.", Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
                     } else {
                         Toast.makeText(this, "PSX is unavailable; showing saved data.", Toast.LENGTH_SHORT).show();
                     }
@@ -324,33 +349,57 @@ public class MainActivity extends Activity {
 
     private Market parseMarket(Document summary, Document home) {
         Market result = new Market();
-        String summaryText = summary.body().text().replaceAll("\\s+", " ");
         String homeText = home.body().text().replaceAll("\\s+", " ");
-        result.status = match(summaryText, "Status:\\s*([A-Za-z-]+)", "Unknown");
-        result.index = number(match(homeText, "Current Index\\s+([\\d,.]+)", "0"));
-        result.change = number(match(homeText, "Percent Change\\s+(-?[\\d,.]+)", "0"));
-        result.volume = match(summaryText, "Volume:\\s*([\\d,]+)", "--");
-        result.high = match(homeText, "High\\s+([\\d,.]+)", "--");
-        result.low = match(homeText, "Low\\s+([\\d,.]+)", "--");
+        Element index = home.selectFirst(".marketIndices__details[data-name=KSE100]");
+        if (index == null) throw new IllegalStateException("PSX KSE-100 summary was missing.");
 
-        for (Element row : summary.select("table tr")) {
-            Elements cells = row.select("th, td");
-            if (cells.size() < 8) continue;
-            String name = cells.get(0).text().trim();
-            if (name.isEmpty() || name.equalsIgnoreCase("scrip") || name.equalsIgnoreCase("symbol")) continue;
-            if (name.toLowerCase(Locale.US).endsWith("xd")) name = name.substring(0, name.length() - 2).trim();
+        result.status = match(homeText, "Regular\\s+State\\s+([A-Za-z-]+)", "Unknown");
+        result.index = number(index.attr("data-close"));
+        Element indexChange = index.selectFirst(".marketIndices__change");
+        if (indexChange != null) {
+            result.change = number(match(indexChange.text(), "\\((-?[\\d,.]+)%\\)", "0"));
+        }
+        for (Element stat : index.select(".stats_item")) {
+            String label = stat.select(".stats_label").text().trim().toLowerCase(Locale.US);
+            String value = stat.select(".stats_value").text().trim();
+            if ("high".equals(label)) result.high = value;
+            else if ("low".equals(label)) result.low = value;
+            else if ("volume".equals(label)) result.volume = value;
+        }
 
-            String symbol = tickerFrom(cells.get(0), name);
+        Element table = summary.selectFirst("table");
+        if (table == null) throw new IllegalStateException("PSX market watch table was missing.");
+        Map<String, Integer> columns = new HashMap<>();
+        Elements headers = table.select("thead th[data-name]");
+        for (int i = 0; i < headers.size(); i++) {
+            columns.put(headers.get(i).attr("data-name"), i);
+        }
+        String[] requiredColumns = {"symbol", "ldcp", "open", "high", "low", "close", "change", "volume"};
+        for (String column : requiredColumns) {
+            if (!columns.containsKey(column)) {
+                throw new IllegalStateException("PSX market watch is missing the " + column + " column.");
+            }
+        }
+
+        for (Element row : table.select("tbody tr")) {
+            Elements cells = row.select("td");
+            if (cells.size() < headers.size()) continue;
+            Element symbolCell = cells.get(columns.get("symbol"));
+            String name = symbolCell.text().trim();
+            String symbol = symbolCell.attr("data-search");
+            if (symbol.isEmpty()) symbol = tickerFrom(symbolCell, name);
+            if (symbol.isEmpty()) continue;
+
             Stock stock = new Stock();
             stock.symbol = symbol;
             stock.name = name;
-            stock.ldcp = number(cells.get(1).text());
-            stock.open = number(cells.get(2).text());
-            stock.high = number(cells.get(3).text());
-            stock.low = number(cells.get(4).text());
-            stock.current = number(cells.get(5).text());
-            stock.change = number(cells.get(6).text());
-            stock.volume = number(cells.get(7).text());
+            stock.ldcp = number(cells.get(columns.get("ldcp")).text());
+            stock.open = number(cells.get(columns.get("open")).text());
+            stock.high = number(cells.get(columns.get("high")).text());
+            stock.low = number(cells.get(columns.get("low")).text());
+            stock.current = number(cells.get(columns.get("close")).text());
+            stock.change = number(cells.get(columns.get("change")).text());
+            stock.volume = number(cells.get(columns.get("volume")).text());
             result.stocks.add(stock);
         }
         result.updatedAt = System.currentTimeMillis();
