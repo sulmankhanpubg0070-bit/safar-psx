@@ -3,7 +3,7 @@ keytool -genkeypair -v -keystore $ks -storetype JKS -alias safarpsx -keyalg RSA 
 
 Safar PSX is an Android app with a native Java interface. It scrapes public market information directly from the official PSX Data Portal (`dps.psx.com.pk`); there is no WebView, website, PWA, backend, or Vercel dependency.
 
-The app includes the KSE-100 overview, market summary, search, gainers/losers filters, sorting, a local watchlist, and locally saved daily snapshots. An internet connection is needed to refresh market data. PSX page changes or delays may affect the information shown.
+The app includes the KSE-100 overview, market summary, search, gainers/losers filters, sorting, a local watchlist, locally saved daily snapshots, an offline portfolio tracker, and a stock-analysis checklist. Portfolio positions and checklist selections are stored only on the device; portfolio values use matching prices from the public PSX market scrape and are not broker-synced. An internet connection is needed to refresh market data. PSX page changes or delays may affect the information shown.
 
 The app checks GitHub Releases for a newer APK at startup and periodically while open. When an update is available, it offers to download and install it. Android still requires the user to confirm installation; silent sideloaded updates are not allowed.
 
