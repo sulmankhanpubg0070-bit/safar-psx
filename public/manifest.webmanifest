@@ -1,8 +1,0 @@
-{
-  "name": "Safar PSX",
-  "short_name": "Safar PSX",
-  "start_url": "/app.html",
-  "display": "standalone",
-  "background_color": "#07111f",
-  "theme_color": "#07111f"
-}

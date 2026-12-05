@@ -1,35 +1,18 @@
 # Safar PSX
 
-Safar PSX is a native Android app that fetches public PSX market pages directly from the phone. It does not need a paid API or a hosted website to show market data.
+Safar PSX is an Android app with a native Java interface. It fetches public market information directly from the PSX website; there is no WebView, website, PWA, backend, or Vercel dependency.
 
-## Android app
+The app includes the KSE-100 overview, market summary, search, gainers/losers filters, sorting, a local watchlist, and locally saved daily snapshots. An internet connection is needed to refresh market data. PSX page changes or delays may affect the information shown.
 
-The Android project is under `android/`. Its native screen includes the KSE-100 overview, market summary, search, gainers/losers filters, sorting, local watchlist, and locally saved daily snapshots.
-
-GitHub Actions builds an installable APK when a `v*` tag is pushed. APK changes are released as new downloads in [GitHub Releases](https://github.com/sulmankhanpubg0070-bit/safar-psx/releases/latest). Android does not allow sideloaded APKs to install updates silently; users need to download and install each new APK.
-
-The first native release replaces the older WebView APK. If you installed v1.0.0, uninstall it before installing the native APK. Debug APKs are signed by CI, so later builds may also require uninstalling the previous build before installing the new one.
-
-The APK reads the public PSX website directly and needs an internet connection to refresh prices. Market pages can change, and PSX data may be delayed or incomplete.
-
-## Optional landing page
-
-The root folder also contains a separate landing page and Node scraper for Vercel. These are not loaded by the native Android APK. The app itself does not depend on Vercel.
-
-Run the optional site locally:
-
-```powershell
-npm install
-npm start
-```
+GitHub Actions builds an installable APK when a `v*` tag is pushed. Releases are published on [GitHub Releases](https://github.com/sulmankhanpubg0070-bit/safar-psx/releases/latest). Android does not silently install sideloaded APK updates; download and install each new APK. The first native APK replaces the old v1.0.0 WebView APK, so uninstall v1.0.0 before installing the native app. CI debug signing may also require uninstalling an older build before installing a newer one.
 
 ## Build locally
 
-Install Android Studio and its Android SDK, then build the debug APK:
+Install Android Studio and its Android SDK, then run:
 
 ```powershell
 cd android
 .\gradlew.bat assembleDebug
 ```
 
-The resulting APK is `android/app/build/outputs/apk/debug/app-debug.apk`.
+The APK is at `android/app/build/outputs/apk/debug/app-debug.apk`.
