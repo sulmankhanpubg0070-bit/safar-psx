@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#07111f" />
+    <title>Safar PSX - Market Dashboard</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">PAKISTAN STOCK EXCHANGE</p>
+        <h1>Safar PSX</h1>
+      </div>
+      <button id="refresh" type="button">Refresh</button>
+    </header>
+
+    <main>
+      <section class="status-row" aria-label="Market overview">
+        <article class="hero-card">
+          <div>
+            <p>KSE-100</p>
+            <h2 id="index">--</h2>
+          </div>
+          <span id="indexChange" class="change-badge">--</span>
+        </article>
+        <article class="metric-card">
+          <p>Market Status</p>
+          <strong id="status">Loading</strong>
+        </article>
+        <article class="metric-card">
+          <p>Volume</p>
+          <strong id="volume">--</strong>
+        </article>
+        <article class="metric-card">
+          <p>Day Range</p>
+          <strong id="range">--</strong>
+        </article>
+      </section>
+
+      <section class="toolbar">
+        <div class="filters">
+          <label>
+            <span>Search stocks</span>
+            <input id="search" type="search" placeholder="Symbol" autocomplete="off" />
+          </label>
+          <label>
+            <span>Direction</span>
+            <select id="direction">
+              <option value="all">All stocks</option>
+              <option value="gainers">Gainers</option>
+              <option value="losers">Losers</option>
+              <option value="watchlist">Watchlist</option>
+            </select>
+          </label>
+          <label>
+            <span>Sort by</span>
+            <select id="sort">
+              <option value="volume">Volume</option>
+              <option value="current">Price</option>
+              <option value="change">Change</option>
+              <option value="changePercent">Percent change</option>
+              <option value="symbol">Symbol</option>
+            </select>
+          </label>
+          <label>
+            <span>Auto refresh</span>
+            <select id="refreshInterval">
+              <option value="60000">1 minute</option>
+              <option value="300000">5 minutes</option>
+              <option value="900000">15 minutes</option>
+              <option value="0">Off</option>
+            </select>
+          </label>
+        </div>
+        <p id="updated">Fetching latest PSX data...</p>
+      </section>
+
+      <section class="movers-card">
+        <div>
+          <span>Top gainers</span>
+          <div id="gainers" class="mover-list"></div>
+        </div>
+        <div>
+          <span>Top losers</span>
+          <div id="losers" class="mover-list"></div>
+        </div>
+      </section>
+
+      <section class="table-card">
+        <div class="table-head">
+          <h2>Market Summary</h2>
+          <span id="count">0 stocks</span>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th aria-label="Watchlist"></th>
+                <th>Symbol</th>
+                <th>LDCP</th>
+                <th>Open</th>
+                <th>High</th>
+                <th>Low</th>
+                <th>Current</th>
+                <th>Change</th>
+                <th>Volume</th>
+              </tr>
+            </thead>
+            <tbody id="stockRows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="historyCard" class="history-card" hidden>
+        <div class="table-head">
+          <div>
+            <p class="eyebrow">DAILY LOCAL HISTORY</p>
+            <h2 id="historyTitle">Stock history</h2>
+          </div>
+          <button id="closeHistory" type="button">Close</button>
+        </div>
+        <canvas id="historyChart" width="1200" height="320"></canvas>
+      </section>
+    </main>
+
+    <div id="toast" role="status"></div>
+    <script src="/app.js"></script>
+    <script>
+      if ("serviceWorker" in navigator) {
+        window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js"));
+      }
+    </script>
+  </body>
+</html>
