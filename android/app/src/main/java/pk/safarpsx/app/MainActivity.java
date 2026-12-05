@@ -122,6 +122,7 @@ public class MainActivity extends Activity {
     private String activeTab = "portfolio";
     private boolean loading;
     private boolean updateDialogShown;
+    private boolean updateCheckInProgress;
     private ProgressDialog updateProgressDialog;
     private File pendingUpdateFile;
 
@@ -138,10 +139,12 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().setStatusBarColor(NAVY_DARK);
-        getWindow().setNavigationBarColor(BACKGROUND);
-        getWindow().getDecorView().setSystemUiVisibility(
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0
-        );
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            getWindow().setNavigationBarColor(BACKGROUND);
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        } else {
+            getWindow().setNavigationBarColor(NAVY_DARK);
+        }
         loadPreferences();
         buildScreen();
         render();
@@ -232,15 +235,18 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(BACKGROUND);
         setContentView(root);
 
-        LinearLayout header = horizontal();
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(16), dp(10), dp(14), dp(14));
+        LinearLayout headerContainer = vertical();
         GradientDrawable headerBackground = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 new int[]{NAVY_DARK, NAVY}
         );
         headerBackground.setCornerRadii(new float[]{0, 0, 0, 0, dp(22), dp(22), dp(22), dp(22)});
-        header.setBackground(headerBackground);
+        headerContainer.setPadding(0, 0, 0, dp(14));
+        headerContainer.setBackground(headerBackground);
+
+        LinearLayout header = horizontal();
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(16), dp(10), dp(14), dp(4));
 
         TextView brandMark = label("SP", 14, Color.rgb(94, 234, 212), true);
         brandMark.setGravity(Gravity.CENTER);
@@ -248,7 +254,9 @@ public class MainActivity extends Activity {
         header.addView(brandMark, margins(dp(38), dp(38), 0, 0, 10, 0));
 
         LinearLayout brand = vertical();
-        TextView brandName = label("SafarPSX", 17, Color.WHITE, true);
+        LinearLayout brandName = horizontal();
+        brandName.addView(label("Safar", 17, Color.WHITE, true));
+        brandName.addView(label("PSX", 17, Color.rgb(251, 191, 36), true));
         brand.addView(brandName);
         brand.addView(label("Your Wealth Journey", 10, Color.rgb(203, 213, 225), false));
         header.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
@@ -264,10 +272,21 @@ public class MainActivity extends Activity {
         settingsButton.setContentDescription("Settings");
         settingsButton.setOnClickListener(v -> showSettings());
         header.addView(settingsButton, new LinearLayout.LayoutParams(dp(40), dp(40)));
-        root.addView(header, margins(-1, -2, 0, 0, 0, 0));
+        headerContainer.addView(header);
+
+        LinearLayout headerMeta = horizontal();
+        headerMeta.setGravity(Gravity.CENTER_VERTICAL);
+        headerMeta.setPadding(dp(16), dp(8), dp(16), 0);
+        headerMeta.addView(label("Welcome, Investor", 10, Color.rgb(226, 232, 240), true),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        headerMeta.addView(label("Free PSX market data", 9, Color.rgb(203, 213, 225), false));
+        headerContainer.addView(headerMeta);
+        root.addView(headerContainer, margins(-1, -2, 0, 0, 0, 0));
 
         contentFrame = new FrameLayout(this);
-        root.addView(contentFrame, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout.LayoutParams contentParams = new LinearLayout.LayoutParams(-1, 0, 1);
+        contentParams.topMargin = -dp(22);
+        root.addView(contentFrame, contentParams);
 
         marketScroll = buildMarketPage();
         portfolioScroll = buildPortfolioPage();
@@ -281,10 +300,10 @@ public class MainActivity extends Activity {
         bottomNav.setPadding(dp(6), dp(6), dp(6), dp(8));
         bottomNav.setBackgroundColor(PANEL);
         bottomNav.setElevation(dp(8));
-        addNavItem(bottomNav, "portfolio", "▣", "Portfolio");
-        addNavItem(bottomNav, "market", "⌂", "Market");
+        addNavItem(bottomNav, "portfolio", "💼", "Portfolio");
+        addNavItem(bottomNav, "market", "📈", "Market");
         addNavItem(bottomNav, "watchlist", "★", "Saved");
-        addNavItem(bottomNav, "checklist", "☑", "Checklist");
+        addNavItem(bottomNav, "checklist", "✅", "Checklist");
         root.addView(bottomNav, margins(-1, dp(62), 0, 0, 0, 0));
 
         selectTab("portfolio");
@@ -293,8 +312,6 @@ public class MainActivity extends Activity {
     private ScrollView buildMarketPage() {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(BACKGROUND);
-
         LinearLayout page = vertical();
         page.setPadding(dp(14), dp(12), dp(14), dp(22));
         scroll.addView(page);
@@ -378,7 +395,6 @@ public class MainActivity extends Activity {
     private ScrollView buildPortfolioPage() {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(BACKGROUND);
         portfolioContent = vertical();
         portfolioContent.setPadding(dp(14), dp(12), dp(14), dp(22));
         scroll.addView(portfolioContent);
@@ -388,15 +404,15 @@ public class MainActivity extends Activity {
     private ScrollView buildChecklistPage() {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(BACKGROUND);
-
         LinearLayout page = vertical();
         page.setPadding(dp(14), dp(12), dp(14), dp(22));
         scroll.addView(page);
 
-        page.addView(label("Stock Analysis Checklist", 19, TEXT, true), margins(-1, -2, 0, 0, 0, 4));
-        page.addView(label("Use these prompts for your own research.", 12, MUTED, false),
-                margins(-1, -2, 0, 0, 0, 12));
+        LinearLayout intro = cardContainer();
+        intro.addView(label("Stock Analysis Checklist", 19, TEXT, true));
+        intro.addView(label("Use these prompts for your own research.", 12, MUTED, false),
+                margins(-1, -2, 0, 4, 0, 0));
+        page.addView(intro, margins(-1, -2, 0, 0, 0, 10));
         LinearLayout checklistCard = cardContainer();
         for (int i = 0; i < CHECKLIST_ITEMS.length; i++) {
             final int itemIndex = i;
@@ -519,15 +535,6 @@ public class MainActivity extends Activity {
         if (portfolioContent == null) return;
         portfolioContent.removeAllViews();
 
-        LinearLayout titleRow = horizontal();
-        titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        titleRow.addView(label("Portfolio", 19, TEXT, true),
-                new LinearLayout.LayoutParams(0, -2, 1));
-        TextView addButton = buttonText("+  Add holding", TEAL, Color.WHITE);
-        addButton.setOnClickListener(v -> showHoldingEditor(null));
-        titleRow.addView(addButton);
-        portfolioContent.addView(titleRow, margins(-1, -2, 0, 0, 0, 10));
-
         double totalCost = 0;
         double pricedValue = 0;
         double pricedCost = 0;
@@ -543,6 +550,14 @@ public class MainActivity extends Activity {
         }
 
         LinearLayout summary = cardContainer();
+        LinearLayout titleRow = horizontal();
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        titleRow.addView(label("Portfolio", 19, TEXT, true),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        TextView addButton = buttonText("+  Add holding", TEAL, Color.WHITE);
+        addButton.setOnClickListener(v -> showHoldingEditor(null));
+        titleRow.addView(addButton);
+        summary.addView(titleRow, margins(-1, -2, 0, 0, 0, 12));
         summary.addView(label("TOTAL PORTFOLIO VALUE", 9, MUTED, true));
         String valueText;
         if (holdings.isEmpty()) {
@@ -568,16 +583,14 @@ public class MainActivity extends Activity {
                 true
         );
         performance.setPadding(dp(8), dp(4), dp(8), dp(4));
+        performance.setMaxWidth(getResources().getDisplayMetrics().widthPixels - dp(56));
+        performance.setMaxLines(2);
         performance.setBackground(rounded(
                 pricedHoldings == 0 ? PANEL_LIGHT : (pricedValue >= pricedCost ? GREEN_BG : RED_BG),
                 14,
                 pricedHoldings == 0 ? BORDER : (pricedValue >= pricedCost ? GREEN_BG : RED_BG)
         ));
         badges.addView(performance);
-        TextView localBadge = label("Saved on this device", 10, GOLD, true);
-        localBadge.setPadding(dp(8), dp(4), dp(8), dp(4));
-        localBadge.setBackground(rounded(GOLD_SOFT, 14, GOLD_SOFT));
-        badges.addView(localBadge, margins(-2, -2, 6, 0, 0, 0));
         summary.addView(badges, margins(-1, -2, 0, 0, 0, 10));
 
         LinearLayout miniMetrics = horizontal();
@@ -850,24 +863,60 @@ public class MainActivity extends Activity {
                 .setTitle("Safar PSX Settings")
                 .setMessage("Version " + BuildConfig.VERSION_NAME
                         + "\nMarket data refreshes automatically while the app is open."
-                        + "\nYour watchlist, portfolio and checklist stay on this device.")
+                        + "\nYour watchlist, portfolio and checklist stay on this device."
+                        + "\nCheck for a newer app version whenever you like.")
+                .setNeutralButton("Check for updates", (dialog, which) -> checkForUpdates(true))
                 .setPositiveButton("Done", null)
                 .show();
     }
 
     private void checkForUpdates() {
+        checkForUpdates(false);
+    }
+
+    private void checkForUpdates(boolean userRequested) {
         long now = System.currentTimeMillis();
         android.content.SharedPreferences preferences =
                 getSharedPreferences(PREFERENCES, MODE_PRIVATE);
-        if (now - preferences.getLong("lastUpdateCheck", 0) < UPDATE_CHECK_INTERVAL_MS) return;
-        preferences.edit().putLong("lastUpdateCheck", now).apply();
+        if (!userRequested && now - preferences.getLong("lastUpdateCheck", 0) < UPDATE_CHECK_INTERVAL_MS) return;
+        if (updateCheckInProgress) {
+            if (userRequested) Toast.makeText(this, "Update check is already running.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        updateCheckInProgress = true;
+        if (userRequested) {
+            updateProgressDialog = new ProgressDialog(this);
+            updateProgressDialog.setMessage("Checking for updates...");
+            updateProgressDialog.setCancelable(false);
+            updateProgressDialog.show();
+        }
 
         executor.execute(() -> {
             try {
                 AppUpdateManager.UpdateInfo update = AppUpdateManager.checkForUpdate(BuildConfig.VERSION_NAME);
-                if (update != null) runOnUiThread(() -> showUpdateDialog(update));
+                runOnUiThread(() -> {
+                    updateCheckInProgress = false;
+                    if (userRequested) dismissUpdateProgress();
+                    if (isFinishing() || isDestroyed()) return;
+                    getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+                            .putLong("lastUpdateCheck", System.currentTimeMillis())
+                            .apply();
+                    if (update != null) {
+                        showUpdateDialog(update);
+                    } else if (userRequested) {
+                        Toast.makeText(this, "Safar PSX is up to date.", Toast.LENGTH_SHORT).show();
+                    }
+                });
             } catch (IOException | JSONException | RuntimeException error) {
                 Log.w("SafarPSX", "Automatic update check failed.", error);
+                runOnUiThread(() -> {
+                    updateCheckInProgress = false;
+                    if (userRequested) dismissUpdateProgress();
+                    if (userRequested && !isFinishing() && !isDestroyed()) {
+                        Toast.makeText(this, "Could not check for updates. Check your connection and try again.",
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
             }
         });
     }
@@ -1328,7 +1377,9 @@ public class MainActivity extends Activity {
         TextView view = label(value, 12, color, true);
         view.setGravity(Gravity.CENTER);
         view.setPadding(dp(12), dp(8), dp(12), dp(8));
-        view.setBackground(rounded(background, 10, BORDER));
+        int stroke = background == TEAL || background == GOLD_SOFT
+                ? background : background == PANEL ? BORDER : background;
+        view.setBackground(rounded(background, 10, stroke));
         return view;
     }
 
