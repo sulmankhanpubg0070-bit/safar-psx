@@ -1,28 +1,33 @@
 # Safar PSX
 
-Safar PSX is a free PSX market dashboard. It scrapes the public PSX website and does not require a paid market-data API.
+Safar PSX is a native Android app that fetches public PSX market pages directly from the phone. It does not need a paid API or a hosted website to show market data.
 
-## Run locally
+## Android app
+
+The Android project is under `android/`. Its native screen includes the KSE-100 overview, market summary, search, gainers/losers filters, sorting, local watchlist, and locally saved daily snapshots.
+
+GitHub Actions builds an installable APK when a `v*` tag is pushed. APK changes are released as new downloads in [GitHub Releases](https://github.com/sulmankhanpubg0070-bit/safar-psx/releases/latest). Android does not allow sideloaded APKs to install updates silently; users need to download and install each new APK.
+
+The APK reads the public PSX website directly and needs an internet connection to refresh prices. Market pages can change, and PSX data may be delayed or incomplete.
+
+## Optional landing page
+
+The root folder also contains a separate landing page and Node scraper for Vercel. These are not loaded by the native Android APK. The app itself does not depend on Vercel.
+
+Run the optional site locally:
 
 ```powershell
 npm install
 npm start
 ```
 
-Open `http://localhost:3000`.
+## Build locally
 
-## Deploy the live website to Vercel
+Install Android Studio and its Android SDK, then build the debug APK:
 
-1. Import [this GitHub repository into Vercel](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fsulmankhanpubg0070-bit%2Fsafar-psx) and deploy it. The root URL is the public Safar PSX landing page, `/app.html` is the dashboard loaded by the APK, and `/api/market` serves scraped PSX data.
-3. If you use a custom Vercel domain, optionally add an Actions repository variable named `APP_URL` or enter it when manually running the APK workflow. The default is `https://safar-psx.vercel.app`.
-4. Keep PSX scraping in line with PSX website terms and request limits. The app caches successful results briefly and retries failed requests.
+```powershell
+cd android
+.\gradlew.bat assembleDebug
+```
 
-The free Vercel function cache is temporary, so it is not historical storage. Daily price history for the app is saved locally in each user's browser.
-
-## Android APK
-
-Capacitor packages the hosted dashboard in an Android WebView. Set `APP_URL` to the Vercel root URL; the APK opens its `/app.html` route. Web fixes and market-screen changes go live for installed users after the hosted site updates; users do not need a new APK for web-only changes.
-
-Run **Actions → Build Android APK → Run workflow** to create an APK, or push a `v*` tag to create a GitHub Release with the APK attached. Users can download and install the APK from that release.
-
-Android and Java build tools are provided by GitHub Actions. A signed Android release for Play Store distribution requires a private signing key and is not included in this free sideload APK workflow.
+The resulting APK is `android/app/build/outputs/apk/debug/app-debug.apk`.
