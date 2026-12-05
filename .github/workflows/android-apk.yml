@@ -39,14 +39,21 @@ jobs:
           printf '%s' "$SAFAR_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/safar-psx-release.jks"
           echo "SAFAR_KEYSTORE_PATH=$RUNNER_TEMP/safar-psx-release.jks" >> "$GITHUB_ENV"
 
-      - name: Build APK
+      - name: Build debug APK
+        if: "!startsWith(github.ref, 'refs/tags/v')"
         run: |
           cd android
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            bash ./gradlew assembleRelease
-          else
-            bash ./gradlew assembleDebug
-          fi
+          bash ./gradlew assembleDebug
+
+      - name: Build signed release APK
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          SAFAR_KEYSTORE_PASSWORD: ${{ secrets.SAFAR_KEYSTORE_PASSWORD }}
+          SAFAR_KEY_ALIAS: ${{ secrets.SAFAR_KEY_ALIAS }}
+          SAFAR_KEY_PASSWORD: ${{ secrets.SAFAR_KEY_PASSWORD }}
+        run: |
+          cd android
+          bash ./gradlew assembleRelease
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
