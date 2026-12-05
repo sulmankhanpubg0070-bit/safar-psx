@@ -2,6 +2,11 @@ name: Build Android APK
 
 on:
   workflow_dispatch:
+    inputs:
+      app_url:
+        description: Deployed Safar PSX Vercel URL
+        required: false
+        type: string
   push:
     tags:
       - "v*"
@@ -13,7 +18,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      APP_URL: ${{ vars.APP_URL }}
+      APP_URL: ${{ inputs.app_url || vars.APP_URL }}
     steps:
       - name: Check out source
         uses: actions/checkout@v4
