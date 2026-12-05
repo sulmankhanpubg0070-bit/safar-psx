@@ -18,7 +18,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      APP_URL: ${{ inputs.app_url || vars.APP_URL }}
+      APP_URL: ${{ inputs.app_url || vars.APP_URL || 'https://safar-psx.vercel.app' }}
     steps:
       - name: Check out source
         uses: actions/checkout@v4
