@@ -1,5 +1,7 @@
 apply plugin: 'com.android.application'
 
+def releaseKeystorePath = System.getenv("SAFAR_KEYSTORE_PATH")
+
 android {
     namespace "pk.safarpsx.app"
     compileSdk rootProject.ext.compileSdkVersion
@@ -7,11 +9,25 @@ android {
         applicationId "pk.safarpsx.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 5
-        versionName "1.1.3"
+        versionCode 6
+        versionName "1.2.0"
+    }
+    buildFeatures {
+        buildConfig true
+    }
+    signingConfigs {
+        release {
+            if (releaseKeystorePath) {
+                storeFile file(releaseKeystorePath)
+                storePassword System.getenv("SAFAR_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("SAFAR_KEY_ALIAS")
+                keyPassword System.getenv("SAFAR_KEY_PASSWORD")
+            }
+        }
     }
     buildTypes {
         release {
+            signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

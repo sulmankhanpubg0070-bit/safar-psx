@@ -2,12 +2,18 @@ package pk.safarpsx.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.ProgressDialog;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.util.Log;
@@ -34,6 +40,7 @@ import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.jsoup.select.Elements;
 
+import java.io.File;
 import java.io.IOException;
 import java.text.DecimalFormat;
 import java.text.SimpleDateFormat;
@@ -66,6 +73,7 @@ public class MainActivity extends Activity {
     private static final String HOME_URL = "https://dps.psx.com.pk/";
     private static final String USER_AGENT = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
     private static final long REFRESH_MS = 5 * 60 * 1000L;
+    private static final long UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000L;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
@@ -86,11 +94,15 @@ public class MainActivity extends Activity {
     private TextView resultCount;
     private String direction = "all";
     private boolean loading;
+    private boolean updateDialogShown;
+    private ProgressDialog updateProgressDialog;
+    private File pendingUpdateFile;
 
     private final Runnable periodicRefresh = new Runnable() {
         @Override
         public void run() {
             refreshMarket(false);
+            checkForUpdates();
             handler.postDelayed(this, REFRESH_MS);
         }
     };
@@ -105,13 +117,29 @@ public class MainActivity extends Activity {
         buildScreen();
         render();
         refreshMarket(false);
+        checkForUpdates();
         handler.postDelayed(periodicRefresh, REFRESH_MS);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (pendingUpdateFile != null
+                && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && getPackageManager().canRequestPackageInstalls()) {
+            File apk = pendingUpdateFile;
+            pendingUpdateFile = null;
+            installDownloadedUpdate(apk);
+        }
     }
 
     @Override
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
         executor.shutdownNow();
+        if (updateProgressDialog != null && updateProgressDialog.isShowing()) {
+            updateProgressDialog.dismiss();
+        }
         super.onDestroy();
     }
 
@@ -282,6 +310,109 @@ public class MainActivity extends Activity {
                 }
             }
         }
+    }
+
+    private void checkForUpdates() {
+        long now = System.currentTimeMillis();
+        android.content.SharedPreferences preferences =
+                getSharedPreferences(PREFERENCES, MODE_PRIVATE);
+        if (now - preferences.getLong("lastUpdateCheck", 0) < UPDATE_CHECK_INTERVAL_MS) return;
+        preferences.edit().putLong("lastUpdateCheck", now).apply();
+
+        executor.execute(() -> {
+            try {
+                AppUpdateManager.UpdateInfo update = AppUpdateManager.checkForUpdate(BuildConfig.VERSION_NAME);
+                if (update != null) runOnUiThread(() -> showUpdateDialog(update));
+            } catch (IOException | JSONException | RuntimeException error) {
+                Log.w("SafarPSX", "Automatic update check failed.", error);
+            }
+        });
+    }
+
+    private void showUpdateDialog(AppUpdateManager.UpdateInfo update) {
+        if (isFinishing() || isDestroyed() || updateDialogShown) return;
+        updateDialogShown = true;
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Update available")
+                .setMessage("Safar PSX " + update.version + " is available. Download and install it now?")
+                .setNegativeButton("Later", (dialogInterface, which) -> updateDialogShown = false)
+                .setPositiveButton("Download", (dialogInterface, which) -> {
+                    updateDialogShown = false;
+                    downloadUpdate(update);
+                })
+                .setOnCancelListener(dialogInterface -> updateDialogShown = false)
+                .create();
+        dialog.show();
+    }
+
+    private void downloadUpdate(AppUpdateManager.UpdateInfo update) {
+        updateProgressDialog = new ProgressDialog(this);
+        updateProgressDialog.setMessage("Downloading update...");
+        updateProgressDialog.setCancelable(false);
+        updateProgressDialog.show();
+
+        executor.execute(() -> {
+            try {
+                File apk = AppUpdateManager.downloadAndVerify(this, update);
+                runOnUiThread(() -> {
+                    dismissUpdateProgress();
+                    if (!isFinishing()) installDownloadedUpdate(apk);
+                });
+            } catch (IOException | RuntimeException error) {
+                Log.e("SafarPSX", "Update download failed.", error);
+                runOnUiThread(() -> {
+                    dismissUpdateProgress();
+                    if (!isFinishing()) {
+                        Toast.makeText(this, "Could not download the update. Please try again.", Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        });
+    }
+
+    private void dismissUpdateProgress() {
+        if (updateProgressDialog != null && updateProgressDialog.isShowing()) {
+            updateProgressDialog.dismiss();
+        }
+        updateProgressDialog = null;
+    }
+
+    private void installDownloadedUpdate(File apk) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && !getPackageManager().canRequestPackageInstalls()) {
+            pendingUpdateFile = apk;
+            new AlertDialog.Builder(this)
+                    .setTitle("Allow Safar PSX updates")
+                    .setMessage("Android needs permission to install updates downloaded by Safar PSX.")
+                    .setNegativeButton("Cancel", (dialog, which) -> pendingUpdateFile = null)
+                    .setPositiveButton("Open settings", (dialog, which) -> {
+                        Intent settings = new Intent(
+                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:" + getPackageName())
+                        );
+                        try {
+                            startActivity(settings);
+                        } catch (ActivityNotFoundException error) {
+                            pendingUpdateFile = null;
+                            Toast.makeText(this, "Open Android settings and allow Safar PSX to install apps.", Toast.LENGTH_LONG).show();
+                        }
+                    })
+                    .show();
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                AppUpdateManager.install(this, apk);
+            } catch (IOException | RuntimeException error) {
+                Log.e("SafarPSX", "Could not start the APK installer.", error);
+                runOnUiThread(() -> {
+                    if (!isFinishing()) {
+                        Toast.makeText(this, "Could not start the update installer. Please try again.", Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        });
     }
 
     private void refreshMarket(boolean showMessage) {
