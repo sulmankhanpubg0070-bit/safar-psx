@@ -822,11 +822,6 @@ public class MainActivity extends Activity {
                 positionsParams);
         summary.addView(miniMetrics);
         portfolioContent.addView(summary, margins(-1, -2, 0, 0, 0, 12));
-        portfolioContent.addView(portfolioTrendCard(), margins(-1, -2, 0, 0, 0, 12));
-        if (!holdings.isEmpty()) {
-            portfolioContent.addView(portfolioAllocationCard(pricedValue, pricedHoldings),
-                    margins(-1, -2, 0, 0, 0, 12));
-        }
 
         LinearLayout marketBanner = horizontal();
         marketBanner.setGravity(Gravity.CENTER_VERTICAL);
@@ -857,21 +852,8 @@ public class MainActivity extends Activity {
         sectionHeader.addView(addButton);
         portfolioContent.addView(sectionHeader, margins(-1, -2, 0, 0, 0, 8));
 
-        LinearLayout exportRow = horizontal();
-        TextView backupButton = buttonText("Backup / Restore", PANEL, TEAL);
-        backupButton.setTextSize(10);
-        backupButton.setOnClickListener(v -> showBackupOptions());
-        exportRow.addView(backupButton, new LinearLayout.LayoutParams(0, dp(42), 1));
-        TextView csvButton = buttonText("Export CSV", PANEL, TEAL);
-        csvButton.setTextSize(10);
-        csvButton.setOnClickListener(v -> requestPortfolioCsvExport());
-        exportRow.addView(csvButton, margins(0, dp(42), 8, 0, 0, 0));
-        LinearLayout.LayoutParams csvParams = (LinearLayout.LayoutParams) csvButton.getLayoutParams();
-        csvParams.weight = 1;
-        csvButton.setLayoutParams(csvParams);
-        portfolioContent.addView(exportRow, margins(-1, -2, 0, 0, 0, 8));
-
         if (holdings.isEmpty()) {
+            portfolioContent.addView(portfolioExportRow(), margins(-1, -2, 0, 0, 0, 8));
             LinearLayout empty = cardContainer();
             empty.setGravity(Gravity.CENTER);
             TextView emptyTitle = label("No holdings yet", 15, TEXT, true);
@@ -892,6 +874,26 @@ public class MainActivity extends Activity {
         for (Holding holding : holdings) {
             portfolioContent.addView(holdingCard(holding), margins(-1, -2, 0, 0, 0, 9));
         }
+        portfolioContent.addView(portfolioExportRow(), margins(-1, -2, 0, 0, 0, 12));
+        portfolioContent.addView(portfolioTrendCard(), margins(-1, -2, 0, 0, 0, 12));
+        portfolioContent.addView(portfolioAllocationCard(pricedValue, pricedHoldings),
+                margins(-1, -2, 0, 0, 0, 12));
+    }
+
+    private LinearLayout portfolioExportRow() {
+        LinearLayout exportRow = horizontal();
+        TextView backupButton = buttonText("Backup / Restore", PANEL, TEAL);
+        backupButton.setTextSize(10);
+        backupButton.setOnClickListener(v -> showBackupOptions());
+        exportRow.addView(backupButton, new LinearLayout.LayoutParams(0, dp(42), 1));
+        TextView csvButton = buttonText("Export CSV", PANEL, TEAL);
+        csvButton.setTextSize(10);
+        csvButton.setOnClickListener(v -> requestPortfolioCsvExport());
+        exportRow.addView(csvButton, margins(0, dp(42), 8, 0, 0, 0));
+        LinearLayout.LayoutParams csvParams = (LinearLayout.LayoutParams) csvButton.getLayoutParams();
+        csvParams.weight = 1;
+        csvButton.setLayoutParams(csvParams);
+        return exportRow;
     }
 
     private LinearLayout portfolioAllocationCard(double pricedValue, int pricedHoldings) {
@@ -1001,12 +1003,16 @@ public class MainActivity extends Activity {
             double change = (stock.current - holding.averageCost) * holding.shares;
             double changePct = holding.averageCost == 0 ? 0
                     : (stock.current - holding.averageCost) / holding.averageCost * 100;
-            TextView pnl = label((change >= 0 ? "+" : "") + formatPercent(changePct) + "%", 10,
-                    change >= 0 ? GREEN : RED, true);
+            int pnlColor = change >= 0 ? GREEN : RED;
+            int pnlBackground = change >= 0 ? GREEN_BG : RED_BG;
+            LinearLayout pnl = vertical();
             pnl.setGravity(Gravity.CENTER);
-            pnl.setPadding(dp(7), dp(4), dp(7), dp(4));
-            pnl.setBackground(rounded(change >= 0 ? GREEN_BG : RED_BG, 14,
-                    change >= 0 ? GREEN_BG : RED_BG));
+            pnl.setPadding(dp(7), dp(3), dp(7), dp(3));
+            pnl.setBackground(rounded(pnlBackground, 14, pnlBackground));
+            pnl.addView(label((change >= 0 ? "+" : "") + formatPercent(changePct) + "%",
+                    10, pnlColor, true));
+            pnl.addView(label((change >= 0 ? "+" : "-") + "PKR "
+                    + format(Math.abs(change)), 8, pnlColor, false));
             topRow.addView(pnl);
         }
         card.addView(topRow);
@@ -1018,15 +1024,10 @@ public class MainActivity extends Activity {
         addHoldingMetric(metrics, "AVG BUY", format(holding.averageCost));
         String liveValue = stock == null || stock.current <= 0
                 ? "Unavailable" : "PKR " + format(holding.shares * stock.current);
-        double unrealized = stock == null || stock.current <= 0
-                ? 0 : (stock.current - holding.averageCost) * holding.shares;
-        String pnl = stock == null || stock.current <= 0 ? "Unavailable"
-                : (unrealized >= 0 ? "+" : "-") + "PKR " + format(Math.abs(unrealized));
         View divider = new View(this);
         divider.setBackgroundColor(BORDER);
         card.addView(divider, margins(-1, dp(1), 0, dp(6), 0, 6));
         addHoldingMetric(metrics, "VALUE", liveValue);
-        addHoldingMetric(metrics, "UNREALIZED P/L", pnl);
         card.addView(metrics);
 
         card.setOnClickListener(v -> showHoldingEditor(holding));
