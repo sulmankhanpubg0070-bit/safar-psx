@@ -490,21 +490,6 @@ final class PsxDataScraper {
             return value;
         }
 
-        static final class IndexDetail {
-            String code = "";
-            String historyError = "";
-            long updatedAt;
-            final List<IndexConstituent> constituents = new ArrayList<>();
-            List<PricePoint> history = new ArrayList<>();
-        }
-
-        static final class IndexConstituent {
-            String symbol = "";
-            String name = "";
-            double current;
-            double changePercent;
-        }
-
         static AdvancedData fromJson(JSONObject value) {
             AdvancedData data = new AdvancedData();
             data.updatedAt = value.optLong("updatedAt");
@@ -515,6 +500,21 @@ final class PsxDataScraper {
             readEligibleScrips(value.optJSONArray("futures"), data.futures);
             return data;
         }
+    }
+
+    static final class IndexDetail {
+        String code = "";
+        String historyError = "";
+        long updatedAt;
+        final List<IndexConstituent> constituents = new ArrayList<>();
+        List<PricePoint> history = new ArrayList<>();
+    }
+
+    static final class IndexConstituent {
+        String symbol = "";
+        String name = "";
+        double current;
+        double changePercent;
     }
 
     static final class MarketStat {
