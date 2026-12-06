@@ -9,8 +9,8 @@ android {
         applicationId "pk.safarpsx.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 12
-        versionName "1.2.6"
+        versionCode 13
+        versionName "1.2.7"
     }
     buildFeatures {
         buildConfig true
