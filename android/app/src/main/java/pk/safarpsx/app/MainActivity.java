@@ -921,6 +921,9 @@ public class MainActivity extends Activity {
         }
         portfolioContent.addView(portfolioExportRow(), margins(-1, -2, 0, 0, 0, 12));
         portfolioContent.addView(portfolioTrendCard(), margins(-1, -2, 0, 0, 0, 12));
+        portfolioContent.addView(portfolioRiskCard(), margins(-1, -2, 0, 0, 0, 12));
+        portfolioContent.addView(portfolioCostBasisCard(totalCost),
+                margins(-1, -2, 0, 0, 0, 12));
         portfolioContent.addView(portfolioAllocationCard(pricedValue, pricedHoldings),
                 margins(-1, -2, 0, 0, 0, 12));
     }
@@ -1013,6 +1016,82 @@ public class MainActivity extends Activity {
                         10, MUTED, false));
             }
         }
+        return card;
+    }
+
+    private LinearLayout portfolioRiskCard() {
+        LinearLayout card = cardContainer();
+        card.addView(label("Portfolio risk snapshot", 14, TEXT, true));
+        card.addView(label("Calculated from daily values saved on this device; not a forecast.",
+                9, MUTED, false), margins(-1, -2, 0, 3, 0, 8));
+
+        List<Double> values = new ArrayList<>();
+        for (int i = Math.max(0, portfolioHistory.length() - 90);
+             i < portfolioHistory.length(); i++) {
+            JSONObject point = portfolioHistory.optJSONObject(i);
+            if (point == null) continue;
+            double value = point.optDouble("value", Double.NaN);
+            if (!Double.isNaN(value) && !Double.isInfinite(value) && value > 0) {
+                values.add(value);
+            }
+        }
+
+        LinearLayout metrics = horizontal();
+        if (values.size() >= 3) {
+            double peak = values.get(0);
+            double maxDrawdown = 0;
+            List<Double> returns = new ArrayList<>();
+            for (int i = 1; i < values.size(); i++) {
+                double previous = values.get(i - 1);
+                double current = values.get(i);
+                returns.add((current - previous) / previous);
+                peak = Math.max(peak, current);
+                maxDrawdown = Math.min(maxDrawdown, current / peak - 1);
+            }
+
+            double averageReturn = 0;
+            for (double value : returns) averageReturn += value;
+            averageReturn /= returns.size();
+            double squaredDeviation = 0;
+            for (double value : returns) {
+                double difference = value - averageReturn;
+                squaredDeviation += difference * difference;
+            }
+            double annualizedVolatility = Math.sqrt(
+                    squaredDeviation / (returns.size() - 1)) * Math.sqrt(252) * 100;
+
+            metrics.addView(miniMetric("MAX DRAWDOWN",
+                            formatPercent(maxDrawdown * 100) + "%"),
+                    new LinearLayout.LayoutParams(0, -2, 1));
+            metrics.addView(miniMetric("ANNUALIZED VOLATILITY",
+                            formatPercent(annualizedVolatility) + "%"),
+                    margins(0, -2, 8, 0, 0, 0));
+        } else {
+            metrics.addView(miniMetric("MAX DRAWDOWN", "Need 3+ snapshots"),
+                    new LinearLayout.LayoutParams(0, -2, 1));
+            metrics.addView(miniMetric("VOLATILITY", "Need 3+ snapshots"),
+                    margins(0, -2, 8, 0, 0, 0));
+        }
+        card.addView(metrics);
+
+        LinearLayout unavailable = horizontal();
+        unavailable.setGravity(Gravity.CENTER_VERTICAL);
+        unavailable.addView(label("Beta vs KSE-100", 10, TEXT, true),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        unavailable.addView(label("Not available", 9, GOLD, true));
+        card.addView(unavailable, margins(-1, -2, 0, 8, 0, 0));
+        card.addView(label("PSX index history is not stored with these portfolio snapshots. Holding changes can also affect historical risk readings.",
+                9, MUTED, false));
+        return card;
+    }
+
+    private LinearLayout portfolioCostBasisCard(double totalCost) {
+        LinearLayout card = cardContainer();
+        card.addView(label("Cost basis and tax", 14, TEXT, true));
+        card.addView(label("Recorded cost basis  ·  PKR " + format(totalCost),
+                11, TEAL, true), margins(-1, -2, 0, 4, 0, 3));
+        card.addView(label("Cost basis uses the average buy price you entered for each holding. A tax estimate is unavailable because tax treatment depends on your status, transaction dates and applicable rules.",
+                9, MUTED, false));
         return card;
     }
 
