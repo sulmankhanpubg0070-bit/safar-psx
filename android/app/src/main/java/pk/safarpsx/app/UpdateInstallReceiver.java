@@ -20,9 +20,9 @@ public class UpdateInstallReceiver extends BroadcastReceiver {
         }
 
         if (status == PackageInstaller.STATUS_SUCCESS) {
-            Toast.makeText(context, "Safar PSX update installed.", Toast.LENGTH_SHORT).show();
+            AppToast.makeText(context, "Safar PSX update installed.", Toast.LENGTH_SHORT).show();
         } else {
-            Toast.makeText(context, "Update was not installed. Please try again.", Toast.LENGTH_LONG).show();
+            AppToast.makeText(context, "Update was not installed. Please try again.", Toast.LENGTH_LONG).show();
         }
     }
 }

@@ -4,13 +4,24 @@
     <!-- Base application theme. -->
     <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:colorAccent">@color/colorAccent</item>
+        <item name="android:alertDialogTheme">@style/AppAlertDialogTheme</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:forceDarkAllowed">false</item>
         <item name="android:windowBackground">@color/colorBackground</item>
     </style>
 
+    <style name="AppAlertDialogTheme" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">@color/colorAccent</item>
+        <item name="android:textColorPrimary">#0F172A</item>
+        <item name="android:textColorSecondary">#64748B</item>
+        <item name="android:windowBackground">@drawable/popup_background</item>
+        <item name="android:windowMinWidthMajor">87%</item>
+        <item name="android:windowMinWidthMinor">87%</item>
+    </style>
+
     <style name="AppTheme.NoActionBarLaunch" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:colorAccent">@color/colorAccent</item>
+        <item name="android:alertDialogTheme">@style/AppAlertDialogTheme</item>
         <item name="android:forceDarkAllowed">false</item>
         <item name="android:windowBackground">@color/colorBackground</item>
     </style>

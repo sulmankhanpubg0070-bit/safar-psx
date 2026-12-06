@@ -5,7 +5,6 @@ import android.app.AlertDialog;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
-import android.app.ProgressDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Insets;
@@ -34,6 +33,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.ArrayAdapter;
@@ -150,7 +150,7 @@ public class MainActivity extends Activity {
     private boolean showingOfflineSnapshot;
     private boolean updateDialogShown;
     private boolean updateCheckInProgress;
-    private ProgressDialog updateProgressDialog;
+    private AlertDialog updateProgressDialog;
     private File pendingUpdateFile;
     private Stock selectedStock;
     private PsxDataScraper.CompanyData stockDetails;
@@ -207,9 +207,9 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQUEST_NOTIFICATIONS) {
             if (grantResults.length > 0 && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                Toast.makeText(this, "Price alert notifications are enabled.", Toast.LENGTH_SHORT).show();
+                AppToast.makeText(this, "Price alert notifications are enabled.", Toast.LENGTH_SHORT).show();
             } else {
-                Toast.makeText(this, "Price alerts will still be checked when PSX prices refresh; notifications are disabled.",
+                AppToast.makeText(this, "Price alerts will still be checked when PSX prices refresh; notifications are disabled.",
                         Toast.LENGTH_LONG).show();
             }
         }
@@ -252,7 +252,7 @@ public class MainActivity extends Activity {
             JSONArray items = new JSONArray(saved);
             for (int i = 0; i < items.length(); i++) watchlist.add(items.getString(i));
         } catch (JSONException error) {
-            Toast.makeText(this, "Saved watchlist could not be read.", Toast.LENGTH_SHORT).show();
+            AppToast.makeText(this, "Saved watchlist could not be read.", Toast.LENGTH_SHORT).show();
         }
 
         try {
@@ -265,7 +265,7 @@ public class MainActivity extends Activity {
                 if (!alert.symbol.isEmpty() && alert.target > 0) priceAlerts.put(alert.symbol, alert);
             }
         } catch (JSONException error) {
-            Toast.makeText(this, "Saved price alerts could not be read.", Toast.LENGTH_SHORT).show();
+            AppToast.makeText(this, "Saved price alerts could not be read.", Toast.LENGTH_SHORT).show();
         }
 
         try {
@@ -281,7 +281,7 @@ public class MainActivity extends Activity {
                 }
             }
         } catch (JSONException error) {
-            Toast.makeText(this, "Saved portfolio could not be read.", Toast.LENGTH_SHORT).show();
+            AppToast.makeText(this, "Saved portfolio could not be read.", Toast.LENGTH_SHORT).show();
         }
 
         try {
@@ -292,7 +292,7 @@ public class MainActivity extends Activity {
                 checklistState[i] = savedChecklist.optBoolean(i, false);
             }
         } catch (JSONException error) {
-            Toast.makeText(this, "Saved checklist could not be read.", Toast.LENGTH_SHORT).show();
+            AppToast.makeText(this, "Saved checklist could not be read.", Toast.LENGTH_SHORT).show();
         }
 
         try {
@@ -307,7 +307,7 @@ public class MainActivity extends Activity {
                     .getString("portfolioHistory", "[]");
             portfolioHistory = new JSONArray(savedPortfolioHistory);
         } catch (JSONException error) {
-            Toast.makeText(this, "Saved portfolio history could not be read.", Toast.LENGTH_SHORT).show();
+            AppToast.makeText(this, "Saved portfolio history could not be read.", Toast.LENGTH_SHORT).show();
         }
 
         try {
@@ -320,7 +320,7 @@ public class MainActivity extends Activity {
                 hydrateStockMetadata();
             }
         } catch (JSONException error) {
-            Toast.makeText(this, "Saved market data could not be read.", Toast.LENGTH_SHORT).show();
+            AppToast.makeText(this, "Saved market data could not be read.", Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -1208,7 +1208,7 @@ public class MainActivity extends Activity {
             savePortfolioSnapshot();
         } catch (JSONException error) {
             Log.e("SafarPSX", "Could not save portfolio holdings.", error);
-            Toast.makeText(this, "Portfolio could not be saved.", Toast.LENGTH_LONG).show();
+            AppToast.makeText(this, "Portfolio could not be saved.", Toast.LENGTH_LONG).show();
         }
     }
 
@@ -1254,7 +1254,7 @@ public class MainActivity extends Activity {
         try {
             startActivityForResult(intent, REQUEST_EXPORT_BACKUP);
         } catch (ActivityNotFoundException error) {
-            Toast.makeText(this, "No file manager is available to save the backup.", Toast.LENGTH_LONG).show();
+            AppToast.makeText(this, "No file manager is available to save the backup.", Toast.LENGTH_LONG).show();
         }
     }
 
@@ -1265,7 +1265,7 @@ public class MainActivity extends Activity {
         try {
             startActivityForResult(intent, REQUEST_IMPORT_BACKUP);
         } catch (ActivityNotFoundException error) {
-            Toast.makeText(this, "No file manager is available to open the backup.", Toast.LENGTH_LONG).show();
+            AppToast.makeText(this, "No file manager is available to open the backup.", Toast.LENGTH_LONG).show();
         }
     }
 
@@ -1277,7 +1277,7 @@ public class MainActivity extends Activity {
         try {
             startActivityForResult(intent, REQUEST_EXPORT_CSV);
         } catch (ActivityNotFoundException error) {
-            Toast.makeText(this, "No file manager is available to export the portfolio.", Toast.LENGTH_LONG).show();
+            AppToast.makeText(this, "No file manager is available to export the portfolio.", Toast.LENGTH_LONG).show();
         }
     }
 
@@ -1287,17 +1287,17 @@ public class MainActivity extends Activity {
             content = csv ? portfolioCsv() : createBackupJson().toString(2);
         } catch (JSONException error) {
             Log.e("SafarPSX", "Could not prepare export data.", error);
-            Toast.makeText(this, "Export data could not be prepared.", Toast.LENGTH_LONG).show();
+            AppToast.makeText(this, "Export data could not be prepared.", Toast.LENGTH_LONG).show();
             return;
         }
         try (OutputStream output = getContentResolver().openOutputStream(uri)) {
             if (output == null) throw new IOException("The selected file could not be opened.");
             output.write(content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            Toast.makeText(this, csv ? "Portfolio CSV exported." : "Safar PSX backup exported.",
+            AppToast.makeText(this, csv ? "Portfolio CSV exported." : "Safar PSX backup exported.",
                     Toast.LENGTH_LONG).show();
         } catch (IOException error) {
             Log.e("SafarPSX", "Could not write export.", error);
-            Toast.makeText(this, "Export failed: " + error.getMessage(), Toast.LENGTH_LONG).show();
+            AppToast.makeText(this, "Export failed: " + error.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 
@@ -1378,11 +1378,11 @@ public class MainActivity extends Activity {
             if (saved == null) throw new IOException("The selected file is not a Safar PSX backup.");
             validateBackup(saved);
             restorePreferences(saved);
-            Toast.makeText(this, "Backup restored.", Toast.LENGTH_SHORT).show();
+            AppToast.makeText(this, "Backup restored.", Toast.LENGTH_SHORT).show();
             recreate();
         } catch (IOException | JSONException error) {
             Log.e("SafarPSX", "Could not restore backup.", error);
-            Toast.makeText(this, "Backup could not be restored: " + error.getMessage(),
+            AppToast.makeText(this, "Backup could not be restored: " + error.getMessage(),
                     Toast.LENGTH_LONG).show();
         }
     }
@@ -1432,15 +1432,12 @@ public class MainActivity extends Activity {
                 getSharedPreferences(PREFERENCES, MODE_PRIVATE);
         if (!userRequested && now - preferences.getLong("lastUpdateCheck", 0) < UPDATE_CHECK_INTERVAL_MS) return;
         if (updateCheckInProgress) {
-            if (userRequested) Toast.makeText(this, "Update check is already running.", Toast.LENGTH_SHORT).show();
+            if (userRequested) AppToast.makeText(this, "Update check is already running.", Toast.LENGTH_SHORT).show();
             return;
         }
         updateCheckInProgress = true;
         if (userRequested) {
-            updateProgressDialog = new ProgressDialog(this);
-            updateProgressDialog.setMessage("Checking for updates...");
-            updateProgressDialog.setCancelable(false);
-            updateProgressDialog.show();
+            showUpdateProgress("Checking for updates...");
         }
 
         executor.execute(() -> {
@@ -1456,7 +1453,7 @@ public class MainActivity extends Activity {
                     if (update != null) {
                         showUpdateDialog(update);
                     } else if (userRequested) {
-                        Toast.makeText(this, "Safar PSX is up to date.", Toast.LENGTH_SHORT).show();
+                        AppToast.makeText(this, "Safar PSX is up to date.", Toast.LENGTH_SHORT).show();
                     }
                 });
             } catch (IOException | RuntimeException error) {
@@ -1469,7 +1466,7 @@ public class MainActivity extends Activity {
                     updateCheckInProgress = false;
                     if (userRequested) dismissUpdateProgress();
                     if (userRequested && !isFinishing() && !isDestroyed()) {
-                        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+                        AppToast.makeText(this, message, Toast.LENGTH_LONG).show();
                     }
                 });
             }
@@ -1493,10 +1490,7 @@ public class MainActivity extends Activity {
     }
 
     private void downloadUpdate(AppUpdateManager.UpdateInfo update) {
-        updateProgressDialog = new ProgressDialog(this);
-        updateProgressDialog.setMessage("Downloading update...");
-        updateProgressDialog.setCancelable(false);
-        updateProgressDialog.show();
+        showUpdateProgress("Downloading update...");
 
         executor.execute(() -> {
             try {
@@ -1510,7 +1504,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     dismissUpdateProgress();
                     if (!isFinishing()) {
-                        Toast.makeText(this, "Could not download the update. Please try again.", Toast.LENGTH_LONG).show();
+                        AppToast.makeText(this, "Could not download the update. Please try again.", Toast.LENGTH_LONG).show();
                     }
                 });
             }
@@ -1522,6 +1516,30 @@ public class MainActivity extends Activity {
             updateProgressDialog.dismiss();
         }
         updateProgressDialog = null;
+    }
+
+    private void showUpdateProgress(String message) {
+        dismissUpdateProgress();
+        LinearLayout row = horizontal();
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(22), dp(20), dp(22), dp(20));
+
+        ProgressBar spinner = new ProgressBar(this);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(TEAL));
+        }
+        row.addView(spinner, new LinearLayout.LayoutParams(dp(28), dp(28)));
+
+        TextView status = label(message, 14, TEXT, true);
+        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(0, -2, 1);
+        statusParams.leftMargin = dp(16);
+        row.addView(status, statusParams);
+
+        updateProgressDialog = new AlertDialog.Builder(this)
+                .setView(row)
+                .setCancelable(false)
+                .create();
+        updateProgressDialog.show();
     }
 
     private void installDownloadedUpdate(File apk) {
@@ -1541,7 +1559,7 @@ public class MainActivity extends Activity {
                             startActivity(settings);
                         } catch (ActivityNotFoundException error) {
                             pendingUpdateFile = null;
-                            Toast.makeText(this, "Open Android settings and allow Safar PSX to install apps.", Toast.LENGTH_LONG).show();
+                            AppToast.makeText(this, "Open Android settings and allow Safar PSX to install apps.", Toast.LENGTH_LONG).show();
                         }
                     })
                     .show();
@@ -1555,7 +1573,7 @@ public class MainActivity extends Activity {
                 Log.e("SafarPSX", "Could not start the APK installer.", error);
                 runOnUiThread(() -> {
                     if (!isFinishing()) {
-                        Toast.makeText(this, "Could not start the update installer. Please try again.", Toast.LENGTH_LONG).show();
+                        AppToast.makeText(this, "Could not start the update installer. Please try again.", Toast.LENGTH_LONG).show();
                     }
                 });
             }
@@ -1604,7 +1622,7 @@ public class MainActivity extends Activity {
                     updateHeader();
                     render();
                     setRefreshControls(false);
-                    if (showMessage) Toast.makeText(this, "PSX data updated", Toast.LENGTH_SHORT).show();
+                    if (showMessage) AppToast.makeText(this, "PSX data updated", Toast.LENGTH_SHORT).show();
                 });
             } catch (IOException | RuntimeException error) {
                 Log.e("SafarPSX", "Failed to fetch PSX market data.", error);
@@ -1624,9 +1642,9 @@ public class MainActivity extends Activity {
                     setRefreshControls(false);
                     render();
                     if (stocks.isEmpty()) {
-                        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+                        AppToast.makeText(this, message, Toast.LENGTH_LONG).show();
                     } else {
-                        Toast.makeText(this, "PSX is unavailable; showing saved data.", Toast.LENGTH_SHORT).show();
+                        AppToast.makeText(this, "PSX is unavailable; showing saved data.", Toast.LENGTH_SHORT).show();
                     }
                 });
             }
@@ -2154,7 +2172,7 @@ public class MainActivity extends Activity {
                 priceAlerts.remove(stock.symbol);
                 savePriceAlerts();
                 if ("details".equals(activeTab)) renderStockDetails();
-                Toast.makeText(this, "Price alert removed.", Toast.LENGTH_SHORT).show();
+                AppToast.makeText(this, "Price alert removed.", Toast.LENGTH_SHORT).show();
             });
         }
         AlertDialog dialog = builder.create();
@@ -2181,7 +2199,7 @@ public class MainActivity extends Activity {
             requestAlertNotificationPermission();
             renderStockDetails();
             dialog.dismiss();
-            Toast.makeText(this, "Alert saved. It will be checked when PSX prices refresh.",
+            AppToast.makeText(this, "Alert saved. It will be checked when PSX prices refresh.",
                     Toast.LENGTH_LONG).show();
         });
     }
@@ -2195,7 +2213,7 @@ public class MainActivity extends Activity {
                     .apply();
         } catch (JSONException error) {
             Log.e("SafarPSX", "Could not save price alerts.", error);
-            Toast.makeText(this, "Price alerts could not be saved.", Toast.LENGTH_LONG).show();
+            AppToast.makeText(this, "Price alerts could not be saved.", Toast.LENGTH_LONG).show();
         }
     }
 
@@ -2222,25 +2240,28 @@ public class MainActivity extends Activity {
         String movement = alert.above ? "rose above " : "fell below ";
         String message = alert.symbol + " " + movement + " PKR " + format(alert.target)
                 + ". Current: PKR " + format(currentPrice) + ".";
-        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+        AppToast.makeText(this, message, Toast.LENGTH_LONG).show();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
                 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
                 != android.content.pm.PackageManager.PERMISSION_GRANTED) return;
         Notification notification;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             notification = new Notification.Builder(this, "psx_price_alerts")
-                    .setSmallIcon(android.R.drawable.ic_dialog_info)
+                    .setSmallIcon(R.drawable.ic_notification)
                     .setContentTitle("Safar PSX price alert")
                     .setContentText(message)
                     .setStyle(new Notification.BigTextStyle().bigText(message))
+                    .setColor(TEAL)
+                    .setSubText("Price alert")
                     .setAutoCancel(true)
-                    .setCategory(Notification.CATEGORY_STATUS)
+                    .setCategory(Notification.CATEGORY_EVENT)
                     .build();
         } else {
             notification = new Notification.Builder(this)
-                    .setSmallIcon(android.R.drawable.ic_dialog_info)
+                    .setSmallIcon(R.drawable.ic_notification)
                     .setContentTitle("Safar PSX price alert")
                     .setContentText(message)
+                    .setColor(TEAL)
                     .setAutoCancel(true)
                     .build();
         }
@@ -2251,8 +2272,8 @@ public class MainActivity extends Activity {
     private void createNotificationChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         NotificationChannel channel = new NotificationChannel(
-                "psx_price_alerts", "Price alerts", NotificationManager.IMPORTANCE_DEFAULT);
-        channel.setDescription("Alerts when a watched PSX share reaches your target price.");
+                "psx_price_alerts", "Safar PSX price alerts", NotificationManager.IMPORTANCE_DEFAULT);
+        channel.setDescription("Branded alerts when a watched PSX share reaches your target price.");
         NotificationManager manager = getSystemService(NotificationManager.class);
         if (manager != null) manager.createNotificationChannel(channel);
     }
@@ -2539,13 +2560,13 @@ public class MainActivity extends Activity {
         Uri uri = Uri.parse(url);
         if (!"https".equalsIgnoreCase(uri.getScheme())
                 || !"dps.psx.com.pk".equalsIgnoreCase(uri.getHost())) {
-            Toast.makeText(this, "This document link is not an official PSX address.", Toast.LENGTH_LONG).show();
+            AppToast.makeText(this, "This document link is not an official PSX address.", Toast.LENGTH_LONG).show();
             return;
         }
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, uri));
         } catch (ActivityNotFoundException error) {
-            Toast.makeText(this, "No app is available to open this document.", Toast.LENGTH_LONG).show();
+            AppToast.makeText(this, "No app is available to open this document.", Toast.LENGTH_LONG).show();
         }
     }
 
@@ -2580,7 +2601,7 @@ public class MainActivity extends Activity {
             getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit().putString("history", history.toString()).apply();
             savePortfolioSnapshot();
         } catch (JSONException error) {
-            Toast.makeText(this, "Could not save local stock history.", Toast.LENGTH_SHORT).show();
+            AppToast.makeText(this, "Could not save local stock history.", Toast.LENGTH_SHORT).show();
         }
     }
 
