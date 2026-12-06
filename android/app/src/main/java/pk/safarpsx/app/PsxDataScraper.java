@@ -27,6 +27,105 @@ final class PsxDataScraper {
 
     private PsxDataScraper() {}
 
+    static AdvancedData fetchAdvancedData() throws IOException {
+        AdvancedData data = new AdvancedData();
+        Document tradingPanel = fetchPublicPage(BASE_URL + "/trading-panel");
+        Element exchange = tradingPanel.selectFirst("#tradingPanelExchange table");
+        if (exchange != null) {
+            readFirstTableRow(exchange, data.exchange);
+        }
+
+        Element marketSection = tradingPanel.selectFirst("#tradingPanelMarkets");
+        if (marketSection != null) {
+            for (Element panel : marketSection.select(".tabs__panel")) {
+                String code = panel.attr("data-name").trim();
+                Element table = panel.selectFirst("table");
+                if (table == null) continue;
+                for (List<String> row : readTableRows(table)) {
+                    if (row.size() < 5) continue;
+                    MarketStat stat = new MarketStat();
+                    stat.code = code;
+                    stat.market = row.get(0);
+                    stat.state = row.get(1);
+                    stat.trades = row.get(2);
+                    stat.volume = row.get(3);
+                    stat.value = row.get(4);
+                    data.markets.add(stat);
+                }
+            }
+        }
+
+        Element indexSection = tradingPanel.selectFirst("#tradingPanelIndices");
+        if (indexSection != null) {
+            for (Element table : indexSection.select("table")) {
+                for (List<String> row : readTableRows(table)) {
+                    if (row.size() < 7) continue;
+                    IndexSnapshot index = new IndexSnapshot();
+                    index.code = row.get(0);
+                    index.current = row.get(1);
+                    index.high = row.get(2);
+                    index.low = row.get(3);
+                    index.change = row.get(4);
+                    index.volume = row.get(5);
+                    index.value = row.get(6);
+                    data.indices.add(index);
+                }
+            }
+        }
+
+        Document eligibleScrips = fetchPublicPage(BASE_URL + "/eligible-scrips");
+        readEligibleScrips(eligibleScrips.selectFirst("#IPOTable"), data.ipos);
+        readEligibleScrips(eligibleScrips.selectFirst("#FUTTable"), data.futures);
+        data.updatedAt = System.currentTimeMillis();
+        if (data.exchange.isEmpty() && data.markets.isEmpty()
+                && data.indices.isEmpty() && data.ipos.isEmpty() && data.futures.isEmpty()) {
+            throw new IOException("PSX advanced market data was empty.");
+        }
+        return data;
+    }
+
+    private static Document fetchPublicPage(String url) throws IOException {
+        return Jsoup.connect(url)
+                .userAgent(USER_AGENT)
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                .header("Accept-Language", "en-PK,en;q=0.9")
+                .timeout(25000)
+                .get();
+    }
+
+    private static void readFirstTableRow(Element table, Map<String, String> output) {
+        Elements headers = table.select("thead th");
+        Element row = table.selectFirst("tbody tr");
+        if (row == null) return;
+        Elements cells = row.select("td");
+        for (int i = 0; i < Math.min(headers.size(), cells.size()); i++) {
+            String key = text(headers.get(i));
+            String value = text(cells.get(i));
+            if (!key.isEmpty() && !value.isEmpty()) output.put(key, value);
+        }
+    }
+
+    private static List<List<String>> readTableRows(Element table) {
+        List<List<String>> rows = new ArrayList<>();
+        for (Element row : table.select("tbody tr")) {
+            List<String> cells = new ArrayList<>();
+            for (Element cell : row.select("th, td")) cells.add(text(cell));
+            if (!cells.isEmpty()) rows.add(cells);
+        }
+        return rows;
+    }
+
+    private static void readEligibleScrips(Element table, List<EligibleScrip> output) {
+        if (table == null) return;
+        for (List<String> row : readTableRows(table)) {
+            if (row.size() < 2 || row.get(0).isEmpty() || row.get(1).isEmpty()) continue;
+            EligibleScrip scrip = new EligibleScrip();
+            scrip.symbol = row.get(0);
+            scrip.name = row.get(1);
+            output.add(scrip);
+        }
+    }
+
     static CompanyData fetchCompany(String rawSymbol) throws IOException {
         String symbol = rawSymbol == null ? "" : rawSymbol.trim().toUpperCase(Locale.US);
         if (!symbol.matches("[A-Z0-9][A-Z0-9._&-]{0,15}")) {
@@ -314,6 +413,148 @@ final class PsxDataScraper {
             result.append(value);
         }
         return result.toString();
+    }
+
+    static final class AdvancedData {
+        long updatedAt;
+        final Map<String, String> exchange = new LinkedHashMap<>();
+        final List<MarketStat> markets = new ArrayList<>();
+        final List<IndexSnapshot> indices = new ArrayList<>();
+        final List<EligibleScrip> ipos = new ArrayList<>();
+        final List<EligibleScrip> futures = new ArrayList<>();
+
+        JSONObject toJson() throws JSONException {
+            JSONObject value = new JSONObject();
+            value.put("updatedAt", updatedAt);
+            value.put("exchange", mapToJson(exchange));
+            value.put("markets", marketStatsToJson(markets));
+            value.put("indices", indicesToJson(indices));
+            value.put("ipos", eligibleScripsToJson(ipos));
+            value.put("futures", eligibleScripsToJson(futures));
+            return value;
+        }
+
+        static AdvancedData fromJson(JSONObject value) {
+            AdvancedData data = new AdvancedData();
+            data.updatedAt = value.optLong("updatedAt");
+            readMap(value.optJSONObject("exchange"), data.exchange);
+            readMarketStats(value.optJSONArray("markets"), data.markets);
+            readIndices(value.optJSONArray("indices"), data.indices);
+            readEligibleScrips(value.optJSONArray("ipos"), data.ipos);
+            readEligibleScrips(value.optJSONArray("futures"), data.futures);
+            return data;
+        }
+    }
+
+    static final class MarketStat {
+        String code = "";
+        String market = "";
+        String state = "";
+        String trades = "";
+        String volume = "";
+        String value = "";
+    }
+
+    static final class IndexSnapshot {
+        String code = "";
+        String current = "";
+        String high = "";
+        String low = "";
+        String change = "";
+        String volume = "";
+        String value = "";
+    }
+
+    static final class EligibleScrip {
+        String symbol = "";
+        String name = "";
+    }
+
+    private static JSONArray marketStatsToJson(List<MarketStat> rows) throws JSONException {
+        JSONArray result = new JSONArray();
+        for (MarketStat row : rows) {
+            JSONObject item = new JSONObject();
+            item.put("code", row.code);
+            item.put("market", row.market);
+            item.put("state", row.state);
+            item.put("trades", row.trades);
+            item.put("volume", row.volume);
+            item.put("value", row.value);
+            result.put(item);
+        }
+        return result;
+    }
+
+    private static void readMarketStats(JSONArray source, List<MarketStat> target) {
+        if (source == null) return;
+        for (int i = 0; i < source.length(); i++) {
+            JSONObject item = source.optJSONObject(i);
+            if (item == null) continue;
+            MarketStat row = new MarketStat();
+            row.code = item.optString("code");
+            row.market = item.optString("market");
+            row.state = item.optString("state");
+            row.trades = item.optString("trades");
+            row.volume = item.optString("volume");
+            row.value = item.optString("value");
+            target.add(row);
+        }
+    }
+
+    private static JSONArray indicesToJson(List<IndexSnapshot> rows) throws JSONException {
+        JSONArray result = new JSONArray();
+        for (IndexSnapshot row : rows) {
+            JSONObject item = new JSONObject();
+            item.put("code", row.code);
+            item.put("current", row.current);
+            item.put("high", row.high);
+            item.put("low", row.low);
+            item.put("change", row.change);
+            item.put("volume", row.volume);
+            item.put("value", row.value);
+            result.put(item);
+        }
+        return result;
+    }
+
+    private static void readIndices(JSONArray source, List<IndexSnapshot> target) {
+        if (source == null) return;
+        for (int i = 0; i < source.length(); i++) {
+            JSONObject item = source.optJSONObject(i);
+            if (item == null) continue;
+            IndexSnapshot row = new IndexSnapshot();
+            row.code = item.optString("code");
+            row.current = item.optString("current");
+            row.high = item.optString("high");
+            row.low = item.optString("low");
+            row.change = item.optString("change");
+            row.volume = item.optString("volume");
+            row.value = item.optString("value");
+            target.add(row);
+        }
+    }
+
+    private static JSONArray eligibleScripsToJson(List<EligibleScrip> rows) throws JSONException {
+        JSONArray result = new JSONArray();
+        for (EligibleScrip row : rows) {
+            JSONObject item = new JSONObject();
+            item.put("symbol", row.symbol);
+            item.put("name", row.name);
+            result.put(item);
+        }
+        return result;
+    }
+
+    private static void readEligibleScrips(JSONArray source, List<EligibleScrip> target) {
+        if (source == null) return;
+        for (int i = 0; i < source.length(); i++) {
+            JSONObject item = source.optJSONObject(i);
+            if (item == null) continue;
+            EligibleScrip row = new EligibleScrip();
+            row.symbol = item.optString("symbol");
+            row.name = item.optString("name");
+            target.add(row);
+        }
     }
 
     static final class CompanyData {

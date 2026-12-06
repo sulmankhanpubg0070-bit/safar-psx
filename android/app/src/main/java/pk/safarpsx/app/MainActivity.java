@@ -155,6 +155,7 @@ public class MainActivity extends Activity {
     private boolean showingOfflineSnapshot;
     private boolean updateDialogShown;
     private boolean updateCheckInProgress;
+    private boolean advancedDataLoading;
     private AlertDialog updateProgressDialog;
     private File pendingUpdateFile;
     private Stock selectedStock;
@@ -164,6 +165,8 @@ public class MainActivity extends Activity {
     private String detailLoadError = "";
     private String selectedNoticeFilter = "All";
     private String advancedSection = "Indices";
+    private PsxDataScraper.AdvancedData advancedData;
+    private String advancedDataError = "";
 
     private final Runnable periodicRefresh = new Runnable() {
         @Override
@@ -333,6 +336,15 @@ public class MainActivity extends Activity {
             }
         } catch (JSONException error) {
             AppToast.makeText(this, "Saved market data could not be read.", Toast.LENGTH_SHORT).show();
+        }
+        try {
+            String savedAdvanced = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+                    .getString("advancedData", "");
+            if (!savedAdvanced.isEmpty()) {
+                advancedData = PsxDataScraper.AdvancedData.fromJson(new JSONObject(savedAdvanced));
+            }
+        } catch (JSONException error) {
+            Log.w("SafarPSX", "Could not read cached advanced PSX data.", error);
         }
     }
 
@@ -673,6 +685,10 @@ public class MainActivity extends Activity {
         updateNavigationStyles(tab);
         updateFilterStyles();
         render();
+        if ("advanced".equals(tab) && (advancedData == null
+                || System.currentTimeMillis() - advancedData.updatedAt > 30 * 60 * 1000L)) {
+            refreshAdvancedData(false);
+        }
     }
 
     private void updateNavigationStyles(String tab) {
@@ -2526,18 +2542,58 @@ public class MainActivity extends Activity {
                 + "\nVolume  " + formatCompact(right.volume);
     }
 
+    private void refreshAdvancedData(boolean showMessage) {
+        if (advancedDataLoading) return;
+        advancedDataLoading = true;
+        advancedDataError = "";
+        renderAdvanced();
+        executor.execute(() -> {
+            try {
+                PsxDataScraper.AdvancedData fresh = PsxDataScraper.fetchAdvancedData();
+                String json = fresh.toJson().toString();
+                runOnUiThread(() -> {
+                    advancedData = fresh;
+                    advancedDataLoading = false;
+                    getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+                            .putString("advancedData", json).apply();
+                    renderAdvanced();
+                    if (showMessage) {
+                        AppToast.makeText(this, "PSX advanced data updated", Toast.LENGTH_SHORT).show();
+                    }
+                });
+            } catch (IOException | RuntimeException | JSONException error) {
+                Log.e("SafarPSX", "Failed to fetch PSX advanced market data.", error);
+                runOnUiThread(() -> {
+                    advancedDataLoading = false;
+                    advancedDataError = "Could not refresh public PSX tables. Showing saved data if available.";
+                    renderAdvanced();
+                    if (showMessage) {
+                        AppToast.makeText(this, advancedDataError, Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        });
+    }
+
     private void renderAdvanced() {
         if (advancedContent == null) return;
         advancedContent.removeAllViews();
 
-        LinearLayout hero = vertical();
+        LinearLayout hero = horizontal();
+        hero.setGravity(Gravity.CENTER_VERTICAL);
         hero.setPadding(dp(16), dp(16), dp(16), dp(16));
         hero.setBackground(gradientRounded(new int[]{NAVY_DARK, NAVY}, 20));
         hero.setElevation(dp(4));
-        hero.addView(label("Advanced market", 18, Color.WHITE, true));
-        hero.addView(label("Indices, sectors, IPOs, futures and participant activity.",
-                11, Color.rgb(203, 213, 225), false),
-                margins(-1, -2, 0, 3, 0, 0));
+        LinearLayout heroText = vertical();
+        heroText.addView(label("Advanced market", 18, Color.WHITE, true));
+        heroText.addView(label("Official PSX tables, cached for offline viewing.",
+                10, Color.rgb(203, 213, 225), false), margins(-1, -2, 0, 3, 0, 0));
+        hero.addView(heroText, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView refresh = buttonText(advancedDataLoading ? "Loading" : "Refresh",
+                advancedDataLoading ? Color.rgb(51, 65, 85) : TEAL, Color.WHITE);
+        refresh.setTextSize(10);
+        refresh.setOnClickListener(v -> refreshAdvancedData(true));
+        hero.addView(refresh, margins(-2, dp(36), 0, 0, 0, 0));
         advancedContent.addView(hero, margins(-1, -2, 0, 0, 0, 10));
 
         HorizontalScrollView tabsScroll = new HorizontalScrollView(this);
@@ -2558,6 +2614,20 @@ public class MainActivity extends Activity {
         tabsScroll.addView(tabs);
         advancedContent.addView(tabsScroll, margins(-1, dp(38), 0, 0, 0, 10));
 
+        if (!advancedDataError.isEmpty()) {
+            advancedContent.addView(label(advancedDataError, 10,
+                    advancedData == null ? RED : MUTED, false),
+                    margins(-1, -2, 0, 0, 0, 8));
+        } else if (advancedData != null) {
+            String updated = new SimpleDateFormat("dd MMM, hh:mm a", Locale.US)
+                    .format(new Date(advancedData.updatedAt));
+            advancedContent.addView(label("PSX source · updated " + updated, 9, MUTED, false),
+                    margins(-1, -2, 0, 0, 0, 8));
+        } else if (advancedDataLoading) {
+            advancedContent.addView(label("Loading official PSX data…", 10, MUTED, false),
+                    margins(-1, -2, 0, 0, 0, 8));
+        }
+
         if ("Indices".equals(advancedSection)) renderAdvancedIndices();
         else if ("Sectors".equals(advancedSection)) renderAdvancedSectors();
         else if ("IPOs".equals(advancedSection)) renderAdvancedIPOs();
@@ -2566,6 +2636,26 @@ public class MainActivity extends Activity {
     }
 
     private void renderAdvancedIndices() {
+        if (advancedData != null && !advancedData.indices.isEmpty()) {
+            for (PsxDataScraper.IndexSnapshot index : advancedData.indices) {
+                LinearLayout card = cardContainer();
+                LinearLayout top = horizontal();
+                top.setGravity(Gravity.CENTER_VERTICAL);
+                top.addView(label(index.code, 12, TEXT, true),
+                        new LinearLayout.LayoutParams(0, -2, 1));
+                top.addView(label(index.change, 10,
+                        index.change.startsWith("-") ? RED : GREEN, true));
+                card.addView(top);
+                card.addView(label(index.current, 22, TEXT, true),
+                        margins(-1, -2, 0, 4, 0, 7));
+                card.addView(label("High  " + index.high + "   ·   Low  " + index.low,
+                        9, MUTED, false));
+                card.addView(label("Volume  " + index.volume + "   ·   Value  " + index.value,
+                        9, MUTED, false), margins(-1, -2, 0, 4, 0, 0));
+                advancedContent.addView(card, margins(-1, -2, 0, 0, 0, 8));
+            }
+            return;
+        }
         List<String> codes = new ArrayList<>();
         Collections.addAll(codes, "ALLSHR", "KSE100", "KSE30", "KMI30");
         boolean hasIndex = false;
@@ -2609,12 +2699,9 @@ public class MainActivity extends Activity {
         if (!hasIndex) {
             advancedContent.addView(emptyAdvancedCard(
                     "Index details will refresh from PSX",
-                    "Refresh market data to load ALLSHR, KSE-100, KSE-30 and KMI-30."),
+                    "Tap Refresh to load the full public PSX index table."),
                     margins(-1, -2, 0, 0, 0, 8));
         }
-        TextView open = buttonText("Open official PSX indices", TEAL, Color.WHITE);
-        open.setOnClickListener(v -> openExternalUrl("https://dps.psx.com.pk/indices"));
-        advancedContent.addView(open, margins(-1, dp(44), 0, 4, 0, 0));
     }
 
     private void renderAdvancedSectors() {
@@ -2649,55 +2736,110 @@ public class MainActivity extends Activity {
                     margins(-1, -2, 0, 5, 0, 0));
             advancedContent.addView(card, margins(-1, -2, 0, 0, 0, 7));
         }
-        TextView open = buttonText("Open official sector summary", TEAL, Color.WHITE);
-        open.setOnClickListener(v -> openExternalUrl("https://dps.psx.com.pk/sector-summary"));
-        advancedContent.addView(open, margins(-1, dp(44), 0, 4, 0, 0));
+        advancedContent.addView(label("Locally calculated equal-weight average of cached stocks; not an official PSX sector index.",
+                9, MUTED, false), margins(-1, -2, 0, 2, 0, 0));
     }
 
     private void renderAdvancedIPOs() {
         LinearLayout card = cardContainer();
         card.addView(label("IPO / FPO issues", 14, TEXT, true));
-        card.addView(label("View current eligible IPO scrips and official offer documents.",
-                10, MUTED, false), margins(-1, -2, 0, 5, 0, 9));
-        TextView eligible = buttonText("View IPO eligible scrips", TEAL, Color.WHITE);
-        eligible.setOnClickListener(v ->
-                openExternalUrl("https://dps.psx.com.pk/eligible-scrips"));
-        card.addView(eligible);
-        card.addView(label("Dates, offer price and prospectus documents should be verified against the official PSX notice.",
+        card.addView(label("Current publicly listed IPO/FPO-eligible scrips from PSX.",
+                10, MUTED, false), margins(-1, -2, 0, 5, 0, 8));
+        List<PsxDataScraper.EligibleScrip> rows = advancedData == null
+                ? Collections.emptyList() : advancedData.ipos;
+        if (rows.isEmpty()) {
+            card.addView(label(advancedData == null
+                            ? "Refresh to check the official PSX eligibility table."
+                            : "No IPO/FPO scrips are currently listed in the public eligibility table.",
+                    10, MUTED, false));
+        } else {
+            for (PsxDataScraper.EligibleScrip scrip : rows) {
+                card.addView(label(scrip.symbol + "  ·  " + scrip.name, 11, TEXT, true),
+                        margins(-1, -2, 0, 0, 0, 7));
+            }
+        }
+        card.addView(label("Offer price, subscription dates and prospectuses are not included in this eligibility table.",
                 9, MUTED, false), margins(-1, -2, 0, 7, 0, 0));
         advancedContent.addView(card);
     }
 
     private void renderAdvancedFutures() {
         LinearLayout card = cardContainer();
-        card.addView(label("Futures contracts", 14, TEXT, true));
-        card.addView(label("Official trading-panel statistics include deliverable and cash-settled futures.",
-                10, MUTED, false), margins(-1, -2, 0, 5, 0, 9));
-        TextView trading = buttonText("Open futures market panel", TEAL, Color.WHITE);
-        trading.setOnClickListener(v ->
-                openExternalUrl("https://dps.psx.com.pk/trading-panel"));
-        card.addView(trading);
-        card.addView(label("Contract-level expiry, open interest and settlement data depend on PSX public availability.",
-                9, MUTED, false), margins(-1, -2, 0, 7, 0, 0));
+        card.addView(label("Futures market activity", 14, TEXT, true));
+        if (advancedData == null) {
+            card.addView(label("Refresh to load futures activity and eligible scrips.", 10, MUTED, false),
+                    margins(-1, -2, 0, 5, 0, 0));
+        } else {
+            for (PsxDataScraper.MarketStat stat : advancedData.markets) {
+                if (!stat.market.toLowerCase(Locale.US).contains("future")) continue;
+                addAdvancedMarketRow(card, stat);
+            }
+            card.addView(label(advancedData.futures.size() + " PSX-eligible futures scrips",
+                    11, TEAL, true), margins(-1, -2, 0, 10, 0, 5));
+            StringBuilder eligibleList = new StringBuilder();
+            for (PsxDataScraper.EligibleScrip scrip : advancedData.futures) {
+                if (eligibleList.length() > 0) eligibleList.append('\n');
+                eligibleList.append(scrip.symbol).append("  ·  ").append(scrip.name);
+            }
+            if (advancedData.futures.isEmpty()) {
+                card.addView(label("No futures-eligible scrips were returned by PSX.",
+                        10, MUTED, false));
+            } else {
+                card.addView(label(eligibleList.toString(), 10, TEXT, false));
+            }
+        }
+        card.addView(label("Eligible scrips are not individual contracts. Contract expiry, open interest and settlement are not available in this table.",
+                9, MUTED, false), margins(-1, -2, 0, 8, 0, 0));
         advancedContent.addView(card);
     }
 
     private void renderAdvancedParticipants() {
         LinearLayout card = cardContainer();
-        card.addView(label("Broker and participant activity", 14, TEXT, true));
-        card.addView(label("Top 10 buyers/sellers and broker-wise buy/sell positions are available through the official PSX trading reports.",
-                10, MUTED, false), margins(-1, -2, 0, 5, 0, 9));
-        TextView trading = buttonText("Open participant reports", TEAL, Color.WHITE);
-        trading.setOnClickListener(v ->
-                openExternalUrl("https://dps.psx.com.pk/trading-panel"));
-        card.addView(trading);
-        TextView downloads = buttonText("Open PSX daily downloads", PANEL_LIGHT, TEAL);
-        downloads.setOnClickListener(v ->
-                openExternalUrl("https://dps.psx.com.pk/downloads"));
-        card.addView(downloads, margins(-1, dp(44), 0, 7, 0, 0));
-        card.addView(label("Coverage and date-level broker reports may vary by scrip and market segment.",
-                9, MUTED, false), margins(-1, -2, 0, 7, 0, 0));
-        advancedContent.addView(card);
+        card.addView(label("Exchange activity", 14, TEXT, true));
+        card.addView(label("Public PSX market totals (not broker-level positions).",
+                10, MUTED, false), margins(-1, -2, 0, 5, 0, 8));
+        if (advancedData == null || advancedData.exchange.isEmpty()) {
+            card.addView(label("Refresh to load exchange totals.", 10, MUTED, false));
+        } else {
+            for (Map.Entry<String, String> item : advancedData.exchange.entrySet()) {
+                LinearLayout row = horizontal();
+                row.addView(label(item.getKey(), 10, MUTED, false),
+                        new LinearLayout.LayoutParams(0, -2, 1));
+                row.addView(label(item.getValue(), 10, TEXT, true));
+                card.addView(row, margins(-1, -2, 0, 0, 0, 6));
+            }
+        }
+        advancedContent.addView(card, margins(-1, -2, 0, 0, 0, 8));
+
+        LinearLayout markets = cardContainer();
+        markets.addView(label("Market segment activity", 14, TEXT, true));
+        if (advancedData != null) {
+            for (PsxDataScraper.MarketStat stat : advancedData.markets) {
+                addAdvancedMarketRow(markets, stat);
+            }
+        } else {
+            markets.addView(label("Refresh to load activity by PSX market segment.",
+                    10, MUTED, false), margins(-1, -2, 0, 5, 0, 0));
+        }
+        advancedContent.addView(markets);
+
+        advancedContent.addView(emptyAdvancedCard(
+                "Broker-wise reports are not included",
+                "Top buyers/sellers and participant positions are not present in the public trading-panel tables. The app does not infer or fabricate them."),
+                margins(-1, -2, 0, 8, 0, 0));
+    }
+
+    private void addAdvancedMarketRow(LinearLayout container, PsxDataScraper.MarketStat stat) {
+        LinearLayout row = vertical();
+        LinearLayout title = horizontal();
+        title.addView(label(stat.market, 10, TEXT, true),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        title.addView(label(stat.state, 9, MUTED, false));
+        row.addView(title);
+        row.addView(label("Trades " + stat.trades + "  ·  Volume " + stat.volume
+                        + "  ·  Value " + stat.value, 9, MUTED, false),
+                margins(-1, -2, 0, 2, 0, 0));
+        container.addView(row, margins(-1, -2, 0, 0, 0, 8));
     }
 
     private LinearLayout emptyAdvancedCard(String title, String copy) {
