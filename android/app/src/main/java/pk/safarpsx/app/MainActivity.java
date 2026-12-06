@@ -157,6 +157,7 @@ public class MainActivity extends Activity {
     private String selectedDetailTab = "quote";
     private String selectedChartRange = "1M";
     private String detailLoadError = "";
+    private String selectedNoticeFilter = "All";
 
     private final Runnable periodicRefresh = new Runnable() {
         @Override
@@ -410,7 +411,7 @@ public class MainActivity extends Activity {
         addNavItem(bottomNav, "watchlist", "★", "Watchlist");
         addNavItem(bottomNav, "portfolio", "💼", "Portfolio");
         addNavItem(bottomNav, "dividends", "●", "Dividends");
-        addNavItem(bottomNav, "alerts", "◎", "Alerts");
+        addNavItem(bottomNav, "announcements", "◉", "Notices");
         root.addView(bottomNav, margins(-1, dp(64), 0, 0, 0, 0));
 
         root.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -628,7 +629,7 @@ public class MainActivity extends Activity {
         portfolioScroll.setVisibility("portfolio".equals(tab) ? View.VISIBLE : View.GONE);
         marketScroll.setVisibility(showMarket ? View.VISIBLE : View.GONE);
         dividendScroll.setVisibility("dividends".equals(tab) ? View.VISIBLE : View.GONE);
-        alertsScroll.setVisibility("alerts".equals(tab) ? View.VISIBLE : View.GONE);
+        alertsScroll.setVisibility("announcements".equals(tab) ? View.VISIBLE : View.GONE);
         stockDetailScroll.setVisibility(View.GONE);
 
         if ("watchlist".equals(tab)) {
@@ -2336,47 +2337,168 @@ public class MainActivity extends Activity {
 
         LinearLayout heading = horizontal();
         heading.setGravity(Gravity.CENTER_VERTICAL);
-        heading.addView(label("Price alerts", 17, TEXT, true),
+        heading.addView(label("Announcements", 17, TEXT, true),
                 new LinearLayout.LayoutParams(0, -2, 1));
-        TextView count = label(priceAlerts.size() + " active", 9, TEAL, true);
-        count.setPadding(dp(8), dp(5), dp(8), dp(5));
-        count.setBackground(rounded(TEAL_SOFT, 14, TEAL_SOFT));
-        heading.addView(count);
+        TextView refresh = buttonText("Refresh", PANEL, TEAL);
+        refresh.setTextSize(9);
+        refresh.setPadding(dp(8), dp(5), dp(8), dp(5));
+        refresh.setOnClickListener(v -> refreshAnnouncementData());
+        heading.addView(refresh);
         alertsContent.addView(heading, margins(-1, -2, 0, 0, 0, 10));
 
-        if (priceAlerts.isEmpty()) {
-            LinearLayout empty = cardContainer();
-            empty.addView(label("No price alerts set", 13, TEXT, true));
-            empty.addView(label("Open a stock and tap Alert to set your target.",
-                    10, MUTED, false), margins(-1, -2, 0, 5, 0, 9));
-            TextView browse = buttonText("Browse stocks", TEAL, Color.WHITE);
-            browse.setOnClickListener(v -> selectTab("market"));
-            empty.addView(browse, new LinearLayout.LayoutParams(-1, dp(44)));
-            alertsContent.addView(empty);
-            return;
+        LinearLayout intro = cardContainer();
+        intro.setBackground(rounded(TEAL_SOFT, 15, TEAL_SOFT));
+        intro.addView(label("Official corporate and PSX notices", 12, TEAL, true));
+        intro.addView(label("Includes announcements, book closures, board meetings, financial results and payouts.",
+                10, MUTED, false), margins(-1, -2, 0, 4, 0, 0));
+        alertsContent.addView(intro, margins(-1, -2, 0, 0, 0, 10));
+
+        HorizontalScrollView filterScroll = new HorizontalScrollView(this);
+        filterScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout filters = horizontal();
+        for (String filter : new String[]{"All", "Corporate", "PSX", "Book closure", "Board meeting", "Financial results"}) {
+            boolean selected = selectedNoticeFilter.equals(filter);
+            TextView chip = buttonText(filter, selected ? TEAL_SOFT : PANEL,
+                    selected ? TEAL : MUTED);
+            chip.setTextSize(9);
+            chip.setPadding(dp(9), dp(6), dp(9), dp(6));
+            chip.setOnClickListener(v -> {
+                selectedNoticeFilter = filter;
+                renderAlerts();
+            });
+            filters.addView(chip, margins(-2, dp(32), 0, 0, 6, 0));
+        }
+        filterScroll.addView(filters);
+        alertsContent.addView(filterScroll, margins(-1, dp(38), 0, 0, 0, 9));
+
+        List<NoticeItem> notices = collectCachedNotices();
+        int matching = 0;
+        for (NoticeItem item : notices) {
+            if (!noticeMatchesFilter(item)) continue;
+            matching++;
+            LinearLayout card = cardContainer();
+            LinearLayout top = horizontal();
+            top.setGravity(Gravity.CENTER_VERTICAL);
+            TextView category = label(item.category, 9, TEAL, true);
+            category.setPadding(dp(7), dp(4), dp(7), dp(4));
+            category.setBackground(rounded(TEAL_SOFT, 8, TEAL_SOFT));
+            top.addView(category);
+            TextView date = label(item.notice.date, 9, MUTED, false);
+            date.setGravity(Gravity.RIGHT);
+            top.addView(date, new LinearLayout.LayoutParams(0, -2, 1));
+            card.addView(top);
+            card.addView(label(item.notice.title.isEmpty() ? "Official company notice" : item.notice.title,
+                    12, TEXT, true), margins(-1, -2, 0, 6, 0, 3));
+            if (!item.symbol.isEmpty()) {
+                card.addView(label(item.symbol + " · " + item.companyName, 9, MUTED, false));
+            }
+            if (!item.notice.url.isEmpty()) {
+                TextView open = label("Open notice  ›", 10, TEAL, true);
+                open.setOnClickListener(v -> openExternalUrl(item.notice.url));
+                card.addView(open, margins(-1, -2, 0, 7, 0, 0));
+            }
+            alertsContent.addView(card, margins(-1, -2, 0, 0, 0, 9));
         }
 
-        List<PriceAlert> sorted = new ArrayList<>(priceAlerts.values());
-        Collections.sort(sorted, (left, right) -> left.symbol.compareToIgnoreCase(right.symbol));
-        for (PriceAlert alert : sorted) {
-            Stock stock = findStock(alert.symbol);
+        if (matching == 0) {
             LinearLayout card = cardContainer();
-            card.setOnClickListener(v -> {
-                if (stock != null) openStockDetails(stock);
-            });
-            card.addView(label(alert.symbol, 12, TEAL, true));
-            card.addView(label((alert.above ? "Above " : "Below ") + "PKR " + format(alert.target),
-                    14, TEXT, true), margins(-1, -2, 0, 4, 0, 4));
-            if (stock != null) {
-                card.addView(label("Current: PKR " + format(stock.current),
-                        10, MUTED, false));
+            card.addView(label("No saved notices in this category", 13, TEXT, true));
+            card.addView(label("Open stocks to load their official announcements and PSX notices.",
+                    10, MUTED, false), margins(-1, -2, 0, 5, 0, 8));
+            TextView browse = buttonText("Browse stocks", TEAL, Color.WHITE);
+            browse.setOnClickListener(v -> selectTab("market"));
+            card.addView(browse, new LinearLayout.LayoutParams(-1, dp(44)));
+            alertsContent.addView(card);
+        }
+    }
+
+    private void refreshAnnouncementData() {
+        List<Stock> candidates = new ArrayList<>();
+        for (Stock stock : stocks) {
+            if (watchlist.contains(stock.symbol) || findHolding(stock.symbol) != null) {
+                candidates.add(stock);
             }
-            TextView edit = label("Edit alert  ›", 10, TEAL, true);
-            edit.setOnClickListener(v -> {
-                if (stock != null) showPriceAlertEditor(stock);
+            if (candidates.size() >= 20) break;
+        }
+        if (candidates.isEmpty()) {
+            AppToast.makeText(this, "Add watchlist or portfolio stocks, then refresh notices.",
+                    Toast.LENGTH_SHORT).show();
+            selectTab("market");
+            return;
+        }
+        AppToast.makeText(this, "Refreshing official PSX notices…", Toast.LENGTH_SHORT).show();
+        executor.execute(() -> {
+            int refreshed = 0;
+            for (Stock stock : candidates) {
+                try {
+                    PsxDataScraper.CompanyData data =
+                            PsxDataScraper.fetchCompany(stock.symbol);
+                    saveCachedCompany(data);
+                    refreshed++;
+                } catch (IOException ignored) {
+                }
+            }
+            final int count = refreshed;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                renderAlerts();
+                AppToast.makeText(this, count == 0
+                                ? "PSX notices could not be refreshed."
+                                : "Refreshed notices for " + count + " stocks.",
+                        Toast.LENGTH_SHORT).show();
             });
-            card.addView(edit, margins(-1, -2, 0, 7, 0, 0));
-            alertsContent.addView(card, margins(-1, -2, 0, 0, 0, 9));
+        });
+    }
+
+    private List<NoticeItem> collectCachedNotices() {
+        List<NoticeItem> items = new ArrayList<>();
+        SharedPreferences preferences = getSharedPreferences(PREFERENCES, MODE_PRIVATE);
+        for (Map.Entry<String, ?> entry : preferences.getAll().entrySet()) {
+            if (!entry.getKey().startsWith("company_")) continue;
+            Object value = entry.getValue();
+            if (!(value instanceof String)) continue;
+            try {
+                PsxDataScraper.CompanyData data =
+                        PsxDataScraper.CompanyData.fromJson(new JSONObject((String) value));
+                for (PsxDataScraper.Notice notice : data.announcements) {
+                    items.add(new NoticeItem(data.symbol, data.companyName, "Corporate", notice));
+                }
+                for (PsxDataScraper.Notice notice : data.news) {
+                    items.add(new NoticeItem("", "", "PSX Notice", notice));
+                }
+                for (PsxDataScraper.Notice notice : data.payouts) {
+                    items.add(new NoticeItem(data.symbol, data.companyName, "Payout", notice));
+                }
+            } catch (JSONException ignored) {
+            }
+        }
+        return items;
+    }
+
+    private boolean noticeMatchesFilter(NoticeItem item) {
+        if ("All".equals(selectedNoticeFilter)) return true;
+        String haystack = (item.category + " " + item.notice.category + " " + item.notice.title)
+                .toLowerCase(Locale.US);
+        if ("Corporate".equals(selectedNoticeFilter)) return "Corporate".equals(item.category);
+        if ("PSX".equals(selectedNoticeFilter)) return "PSX Notice".equals(item.category);
+        if ("Book closure".equals(selectedNoticeFilter)) return haystack.contains("book closure")
+                || haystack.contains("book close");
+        if ("Board meeting".equals(selectedNoticeFilter)) return haystack.contains("board meeting")
+                || haystack.contains("board of directors");
+        if ("Financial results".equals(selectedNoticeFilter)) return haystack.contains("financial result")
+                || haystack.contains("financial statement")
+                || haystack.contains("quarterly")
+                || haystack.contains("half year")
+                || haystack.contains("annual report");
+        return true;
+    }
+
+    private void openExternalUrl(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Exception error) {
+            AppToast.makeText(this, "No browser is available to open this notice.",
+                    Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -3590,6 +3712,21 @@ public class MainActivity extends Activity {
             holding.shares = item.optDouble("shares");
             holding.averageCost = item.optDouble("averageCost");
             return holding;
+        }
+    }
+
+    private static class NoticeItem {
+        final String symbol;
+        final String companyName;
+        final String category;
+        final PsxDataScraper.Notice notice;
+
+        NoticeItem(String symbol, String companyName, String category,
+                   PsxDataScraper.Notice notice) {
+            this.symbol = symbol;
+            this.companyName = companyName;
+            this.category = category;
+            this.notice = notice;
         }
     }
 
