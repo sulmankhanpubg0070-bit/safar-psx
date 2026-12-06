@@ -123,6 +123,7 @@ public class MainActivity extends Activity {
     private ScrollView dividendScroll;
     private ScrollView alertsScroll;
     private ScrollView toolsScroll;
+    private ScrollView advancedScroll;
     private ScrollView stockDetailScroll;
     private LinearLayout filterRow;
     private LinearLayout stockList;
@@ -131,6 +132,7 @@ public class MainActivity extends Activity {
     private LinearLayout dividendContent;
     private LinearLayout alertsContent;
     private LinearLayout toolsContent;
+    private LinearLayout advancedContent;
     private LinearLayout stockDetailContent;
     private EditText searchInput;
     private Spinner sortSpinner;
@@ -161,6 +163,7 @@ public class MainActivity extends Activity {
     private String selectedChartRange = "1M";
     private String detailLoadError = "";
     private String selectedNoticeFilter = "All";
+    private String advancedSection = "Indices";
 
     private final Runnable periodicRefresh = new Runnable() {
         @Override
@@ -398,12 +401,14 @@ public class MainActivity extends Activity {
         dividendScroll = buildDividendPage();
         alertsScroll = buildAlertsPage();
         toolsScroll = buildToolsPage();
+        advancedScroll = buildAdvancedPage();
         contentFrame.addView(homeScroll, new FrameLayout.LayoutParams(-1, -1));
         contentFrame.addView(marketScroll, new FrameLayout.LayoutParams(-1, -1));
         contentFrame.addView(portfolioScroll, new FrameLayout.LayoutParams(-1, -1));
         contentFrame.addView(dividendScroll, new FrameLayout.LayoutParams(-1, -1));
         contentFrame.addView(alertsScroll, new FrameLayout.LayoutParams(-1, -1));
         contentFrame.addView(toolsScroll, new FrameLayout.LayoutParams(-1, -1));
+        contentFrame.addView(advancedScroll, new FrameLayout.LayoutParams(-1, -1));
         stockDetailScroll = buildStockDetailPage();
         contentFrame.addView(stockDetailScroll, new FrameLayout.LayoutParams(-1, -1));
 
@@ -417,6 +422,7 @@ public class MainActivity extends Activity {
         addNavItem(bottomNav, "watchlist", "★", "Watchlist");
         addNavItem(bottomNav, "portfolio", "💼", "Portfolio");
         addNavItem(bottomNav, "tools", "⌁", "Tools");
+        addNavItem(bottomNav, "advanced", "◎", "Advanced");
         root.addView(bottomNav, margins(-1, dp(64), 0, 0, 0, 0));
 
         root.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -610,6 +616,16 @@ public class MainActivity extends Activity {
         return scroll;
     }
 
+    private ScrollView buildAdvancedPage() {
+        ScrollView scroll = new ScrollView(this);
+        disableForceDark(scroll);
+        scroll.setFillViewport(true);
+        advancedContent = vertical();
+        advancedContent.setPadding(dp(14), dp(12), dp(14), dp(22));
+        scroll.addView(advancedContent);
+        return scroll;
+    }
+
     private ScrollView buildStockDetailPage() {
         ScrollView scroll = new ScrollView(this);
         disableForceDark(scroll);
@@ -646,6 +662,7 @@ public class MainActivity extends Activity {
         dividendScroll.setVisibility("dividends".equals(tab) ? View.VISIBLE : View.GONE);
         alertsScroll.setVisibility("announcements".equals(tab) ? View.VISIBLE : View.GONE);
         toolsScroll.setVisibility("tools".equals(tab) ? View.VISIBLE : View.GONE);
+        advancedScroll.setVisibility("advanced".equals(tab) ? View.VISIBLE : View.GONE);
         stockDetailScroll.setVisibility(View.GONE);
 
         if ("watchlist".equals(tab)) {
@@ -1927,6 +1944,24 @@ public class MainActivity extends Activity {
             else if ("low".equals(label)) result.low = value;
             else if ("volume".equals(label)) result.volume = value;
         }
+        for (Element item : home.select(".marketIndices__details[data-name]")) {
+            String code = item.attr("data-name").trim().toUpperCase(Locale.US);
+            if (code.isEmpty()) continue;
+            IndexData indexData = new IndexData();
+            indexData.code = code;
+            indexData.current = number(item.attr("data-close"));
+            String changeText = item.selectFirst(".marketIndices__change") == null
+                    ? "" : item.selectFirst(".marketIndices__change").text();
+            indexData.changePercent = number(match(changeText, "\\((-?[\\d,.]+)%\\)", "0"));
+            for (Element stat : item.select(".stats_item")) {
+                String statLabel = stat.select(".stats_label").text().trim().toLowerCase(Locale.US);
+                String statValue = stat.select(".stats_value").text().trim();
+                if ("high".equals(statLabel)) indexData.high = statValue;
+                else if ("low".equals(statLabel)) indexData.low = statValue;
+                else if ("volume".equals(statLabel)) indexData.volume = statValue;
+            }
+            result.indices.add(indexData);
+        }
 
         Element table = summary.selectFirst("table");
         if (table == null) throw new IllegalStateException("PSX market watch table was missing.");
@@ -2014,6 +2049,7 @@ public class MainActivity extends Activity {
         renderDividends();
         renderAlerts();
         renderTools();
+        renderAdvanced();
         if ("details".equals(activeTab) && selectedStock != null) {
             Stock latest = findStock(selectedStock.symbol);
             if (latest != null) selectedStock = latest;
@@ -2409,6 +2445,196 @@ public class MainActivity extends Activity {
                 + right.symbol + "  PKR " + format(right.current)
                 + "\nChange  " + formatPercent(right.change) + "%"
                 + "\nVolume  " + formatCompact(right.volume);
+    }
+
+    private void renderAdvanced() {
+        if (advancedContent == null) return;
+        advancedContent.removeAllViews();
+
+        LinearLayout hero = vertical();
+        hero.setPadding(dp(16), dp(16), dp(16), dp(16));
+        hero.setBackground(gradientRounded(new int[]{NAVY_DARK, NAVY}, 20));
+        hero.setElevation(dp(4));
+        hero.addView(label("Advanced market", 18, Color.WHITE, true));
+        hero.addView(label("Indices, sectors, IPOs, futures and participant activity.",
+                11, Color.rgb(203, 213, 225), false),
+                margins(-1, -2, 0, 3, 0, 0));
+        advancedContent.addView(hero, margins(-1, -2, 0, 0, 0, 10));
+
+        HorizontalScrollView tabsScroll = new HorizontalScrollView(this);
+        tabsScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout tabs = horizontal();
+        for (String section : new String[]{"Indices", "Sectors", "IPOs", "Futures", "Participants"}) {
+            boolean selected = section.equals(advancedSection);
+            TextView chip = buttonText(section, selected ? TEAL_SOFT : PANEL,
+                    selected ? TEAL : MUTED);
+            chip.setTextSize(9);
+            chip.setPadding(dp(10), dp(6), dp(10), dp(6));
+            chip.setOnClickListener(v -> {
+                advancedSection = section;
+                renderAdvanced();
+            });
+            tabs.addView(chip, margins(-2, dp(34), 0, 0, 6, 0));
+        }
+        tabsScroll.addView(tabs);
+        advancedContent.addView(tabsScroll, margins(-1, dp(38), 0, 0, 0, 10));
+
+        if ("Indices".equals(advancedSection)) renderAdvancedIndices();
+        else if ("Sectors".equals(advancedSection)) renderAdvancedSectors();
+        else if ("IPOs".equals(advancedSection)) renderAdvancedIPOs();
+        else if ("Futures".equals(advancedSection)) renderAdvancedFutures();
+        else renderAdvancedParticipants();
+    }
+
+    private void renderAdvancedIndices() {
+        List<String> codes = new ArrayList<>();
+        Collections.addAll(codes, "ALLSHR", "KSE100", "KSE30", "KMI30");
+        boolean hasIndex = false;
+        for (String code : codes) {
+            IndexData found = null;
+            for (IndexData index : market.indices) {
+                if (code.equalsIgnoreCase(index.code)) found = index;
+            }
+            if (found == null && "KSE100".equals(code) && market.index > 0) {
+                found = new IndexData();
+                found.code = "KSE100";
+                found.current = market.index;
+                found.changePercent = market.change;
+                found.high = market.high;
+                found.low = market.low;
+                found.volume = market.volume;
+            }
+            if (found == null) continue;
+            hasIndex = true;
+            LinearLayout card = cardContainer();
+            LinearLayout top = horizontal();
+            top.setGravity(Gravity.CENTER_VERTICAL);
+            top.addView(label(found.code, 12, TEXT, true),
+                    new LinearLayout.LayoutParams(0, -2, 1));
+            TextView move = label((found.changePercent >= 0 ? "+" : "")
+                            + formatPercent(found.changePercent) + "%",
+                    10, found.changePercent >= 0 ? GREEN : RED, true);
+            move.setPadding(dp(8), dp(5), dp(8), dp(5));
+            move.setBackground(rounded(found.changePercent >= 0 ? GREEN_BG : RED_BG,
+                    12, found.changePercent >= 0 ? GREEN_BG : RED_BG));
+            top.addView(move);
+            card.addView(top);
+            card.addView(label(format(found.current), 23, TEXT, true),
+                    margins(-1, -2, 0, 4, 0, 8));
+            card.addView(label("Day high  " + found.high
+                            + "   ·   Day low  " + found.low
+                            + "   ·   Volume  " + found.volume,
+                    9, MUTED, false));
+            advancedContent.addView(card, margins(-1, -2, 0, 0, 0, 8));
+        }
+        if (!hasIndex) {
+            advancedContent.addView(emptyAdvancedCard(
+                    "Index details will refresh from PSX",
+                    "Refresh market data to load ALLSHR, KSE-100, KSE-30 and KMI-30."),
+                    margins(-1, -2, 0, 0, 0, 8));
+        }
+        TextView open = buttonText("Open official PSX indices", TEAL, Color.WHITE);
+        open.setOnClickListener(v -> openExternalUrl("https://dps.psx.com.pk/indices"));
+        advancedContent.addView(open, margins(-1, dp(44), 0, 4, 0, 0));
+    }
+
+    private void renderAdvancedSectors() {
+        Map<String, SectorSummary> sectors = new LinkedHashMap<>();
+        for (Stock stock : stocks) {
+            String name = stock.sector.isEmpty() ? "Unclassified" : stock.sector;
+            SectorSummary sector = sectors.computeIfAbsent(name, key -> new SectorSummary());
+            sector.name = name;
+            sector.count++;
+            sector.changeTotal += stock.change;
+            sector.volume += stock.volume;
+        }
+        if (sectors.isEmpty()) {
+            advancedContent.addView(emptyAdvancedCard(
+                    "Sector summary is waiting for PSX",
+                    "Open company details once to cache sector names, then refresh market data."),
+                    margins(-1, -2, 0, 0, 0, 8));
+            return;
+        }
+        List<SectorSummary> rows = new ArrayList<>(sectors.values());
+        for (SectorSummary sector : rows) sector.averageChange =
+                sector.count == 0 ? 0 : sector.changeTotal / sector.count;
+        Collections.sort(rows, (left, right) ->
+                Double.compare(right.averageChange, left.averageChange));
+        for (SectorSummary sector : rows) {
+            LinearLayout card = cardContainer();
+            card.addView(label(sector.name, 12, TEXT, true));
+            card.addView(label(sector.count + " stocks  ·  Average change "
+                            + formatPercent(sector.averageChange) + "%"
+                            + "  ·  Volume " + formatCompact(sector.volume),
+                    9, sector.averageChange >= 0 ? GREEN : RED, true),
+                    margins(-1, -2, 0, 5, 0, 0));
+            advancedContent.addView(card, margins(-1, -2, 0, 0, 0, 7));
+        }
+        TextView open = buttonText("Open official sector summary", TEAL, Color.WHITE);
+        open.setOnClickListener(v -> openExternalUrl("https://dps.psx.com.pk/sector-summary"));
+        advancedContent.addView(open, margins(-1, dp(44), 0, 4, 0, 0));
+    }
+
+    private void renderAdvancedIPOs() {
+        LinearLayout card = cardContainer();
+        card.addView(label("IPO / FPO issues", 14, TEXT, true));
+        card.addView(label("View current eligible IPO scrips and official offer documents.",
+                10, MUTED, false), margins(-1, -2, 0, 5, 0, 9));
+        TextView eligible = buttonText("View IPO eligible scrips", TEAL, Color.WHITE);
+        eligible.setOnClickListener(v ->
+                openExternalUrl("https://dps.psx.com.pk/eligible-scrips"));
+        card.addView(eligible);
+        card.addView(label("Dates, offer price and prospectus documents should be verified against the official PSX notice.",
+                9, MUTED, false), margins(-1, -2, 0, 7, 0, 0));
+        advancedContent.addView(card);
+    }
+
+    private void renderAdvancedFutures() {
+        LinearLayout card = cardContainer();
+        card.addView(label("Futures contracts", 14, TEXT, true));
+        card.addView(label("Official trading-panel statistics include deliverable and cash-settled futures.",
+                10, MUTED, false), margins(-1, -2, 0, 5, 0, 9));
+        TextView trading = buttonText("Open futures market panel", TEAL, Color.WHITE);
+        trading.setOnClickListener(v ->
+                openExternalUrl("https://dps.psx.com.pk/trading-panel"));
+        card.addView(trading);
+        card.addView(label("Contract-level expiry, open interest and settlement data depend on PSX public availability.",
+                9, MUTED, false), margins(-1, -2, 0, 7, 0, 0));
+        advancedContent.addView(card);
+    }
+
+    private void renderAdvancedParticipants() {
+        LinearLayout card = cardContainer();
+        card.addView(label("Broker and participant activity", 14, TEXT, true));
+        card.addView(label("Top 10 buyers/sellers and broker-wise buy/sell positions are available through the official PSX trading reports.",
+                10, MUTED, false), margins(-1, -2, 0, 5, 0, 9));
+        TextView trading = buttonText("Open participant reports", TEAL, Color.WHITE);
+        trading.setOnClickListener(v ->
+                openExternalUrl("https://dps.psx.com.pk/trading-panel"));
+        card.addView(trading);
+        TextView downloads = buttonText("Open PSX daily downloads", PANEL_LIGHT, TEAL);
+        downloads.setOnClickListener(v ->
+                openExternalUrl("https://dps.psx.com.pk/downloads"));
+        card.addView(downloads, margins(-1, dp(44), 0, 7, 0, 0));
+        card.addView(label("Coverage and date-level broker reports may vary by scrip and market segment.",
+                9, MUTED, false), margins(-1, -2, 0, 7, 0, 0));
+        advancedContent.addView(card);
+    }
+
+    private LinearLayout emptyAdvancedCard(String title, String copy) {
+        LinearLayout card = cardContainer();
+        card.addView(label(title, 13, TEXT, true));
+        card.addView(label(copy, 10, MUTED, false),
+                margins(-1, -2, 0, 5, 0, 0));
+        return card;
+    }
+
+    private static class SectorSummary {
+        String name = "";
+        int count;
+        double changeTotal;
+        double volume;
+        double averageChange;
     }
 
     private void renderTools() {
@@ -3598,7 +3824,7 @@ public class MainActivity extends Activity {
         LinearLayout card = cardContainer();
         card.addView(label("PSX price history", 13, TEXT, true), margins(-1, -2, 0, 0, 0, 8));
         LinearLayout ranges = horizontal();
-        String[] rangeNames = {"1D", "1M", "6M", "YTD", "1Y", "3Y", "5Y"};
+        String[] rangeNames = {"1m", "5m", "15m", "1H", "1D", "1M", "6M", "YTD", "1Y", "3Y", "5Y"};
         for (String range : rangeNames) {
             boolean selected = range.equals(selectedChartRange);
             TextView chip = buttonText(range, selected ? TEAL_SOFT : PANEL_LIGHT,
@@ -3612,15 +3838,25 @@ public class MainActivity extends Activity {
             ranges.addView(chip, margins(-2, dp(31), 0, 0, 5, 0));
         }
         card.addView(ranges, margins(-1, -2, 0, 0, 0, 8));
-        TrendChartView chart = new TrendChartView(this, TEAL);
-        chart.setData(chartValues(), chartLabels());
-        card.addView(chart, new LinearLayout.LayoutParams(-1, dp(220)));
+        if (isIntradayRange()) {
+            CandleChartView chart = new CandleChartView(this);
+            chart.setData(intradayCandles());
+            card.addView(chart, new LinearLayout.LayoutParams(-1, dp(220)));
+        } else {
+            TrendChartView chart = new TrendChartView(this, TEAL);
+            chart.setData(chartValues(), chartLabels());
+            card.addView(chart, new LinearLayout.LayoutParams(-1, dp(220)));
+        }
         String chartError = stockDetails == null ? ""
-                : ("1D".equals(selectedChartRange)
+                : (isIntradayRange()
                 ? stockDetails.intradayChartError : stockDetails.dailyChartError);
         String note = stockDetails == null ? "Showing locally saved daily snapshots when available."
+                : isIntradayRange() && intradayCandles().isEmpty()
+                ? "PSX intraday candles unavailable: " + chartError
                 : chartValues().isEmpty() && !chartError.isEmpty()
                 ? "PSX chart data unavailable: " + chartError
+                : isIntradayRange()
+                ? "Source-derived interval candles from PSX intraday prices · may be delayed."
                 : "Source: PSX Data Portal · chart data may be delayed.";
         card.addView(label(note, 9, MUTED, false), margins(-1, -2, 0, 5, 0, 0));
         stockDetailContent.addView(card, margins(-1, -2, 0, 0, 0, 10));
@@ -3628,9 +3864,9 @@ public class MainActivity extends Activity {
 
     private List<PsxDataScraper.PricePoint> chartPoints() {
         if (stockDetails == null) return Collections.emptyList();
-        List<PsxDataScraper.PricePoint> source = "1D".equals(selectedChartRange)
+        List<PsxDataScraper.PricePoint> source = isIntradayRange()
                 ? stockDetails.intradayPrices : stockDetails.dailyPrices;
-        if (source.isEmpty() && "1D".equals(selectedChartRange)) source = stockDetails.dailyPrices;
+        if (source.isEmpty() && isIntradayRange()) source = stockDetails.dailyPrices;
         long start = chartStartTime();
         List<PsxDataScraper.PricePoint> result = new ArrayList<>();
         for (PsxDataScraper.PricePoint point : source) {
@@ -3638,6 +3874,48 @@ public class MainActivity extends Activity {
             if (timestamp >= start) result.add(point);
         }
         return result;
+    }
+
+    private boolean isIntradayRange() {
+        return "1m".equals(selectedChartRange)
+                || "5m".equals(selectedChartRange)
+                || "15m".equals(selectedChartRange)
+                || "1H".equals(selectedChartRange)
+                || "1D".equals(selectedChartRange);
+    }
+
+    private List<CandleChartView.Candle> intradayCandles() {
+        List<PsxDataScraper.PricePoint> points = chartPoints();
+        if (points.isEmpty()) return Collections.emptyList();
+        long intervalMinutes = "1m".equals(selectedChartRange) ? 1
+                : "5m".equals(selectedChartRange) ? 5
+                : "15m".equals(selectedChartRange) ? 15
+                : "1H".equals(selectedChartRange) ? 60 : 24 * 60;
+        long intervalMillis = intervalMinutes * 60 * 1000L;
+        Map<Long, List<PsxDataScraper.PricePoint>> buckets =
+                new LinkedHashMap<>();
+        for (PsxDataScraper.PricePoint point : points) {
+            long timestamp = point.timestamp < 100000000000L
+                    ? point.timestamp * 1000 : point.timestamp;
+            long bucket = timestamp - (timestamp % intervalMillis);
+            List<PsxDataScraper.PricePoint> bucketPoints =
+                    buckets.computeIfAbsent(bucket, key -> new ArrayList<>());
+            bucketPoints.add(point);
+        }
+        List<CandleChartView.Candle> candles = new ArrayList<>();
+        for (Map.Entry<Long, List<PsxDataScraper.PricePoint>> entry : buckets.entrySet()) {
+            double open = entry.getValue().get(0).value;
+            double close = entry.getValue().get(entry.getValue().size() - 1).value;
+            double high = open;
+            double low = open;
+            for (PsxDataScraper.PricePoint point : entry.getValue()) {
+                high = Math.max(high, point.value);
+                low = Math.min(low, point.value);
+            }
+            candles.add(new CandleChartView.Candle(
+                    entry.getKey(), open, high, low, close));
+        }
+        return candles;
     }
 
     private long chartStartTime() {
@@ -3651,7 +3929,7 @@ public class MainActivity extends Activity {
             calendar.set(Calendar.MILLISECOND, 0);
             return calendar.getTimeInMillis();
         }
-        int days = "1D".equals(selectedChartRange) ? 1
+        int days = isIntradayRange() ? 1
                 : "1M".equals(selectedChartRange) ? 31
                 : "6M".equals(selectedChartRange) ? 183
                 : "1Y".equals(selectedChartRange) ? 365
@@ -3683,7 +3961,7 @@ public class MainActivity extends Activity {
         List<String> labels = new ArrayList<>();
         List<PsxDataScraper.PricePoint> points = chartPoints();
         SimpleDateFormat format = new SimpleDateFormat(
-                "1D".equals(selectedChartRange) ? "HH:mm" : "dd MMM", Locale.US);
+                isIntradayRange() ? "HH:mm" : "dd MMM", Locale.US);
         for (PsxDataScraper.PricePoint point : points) {
             long timestamp = point.timestamp < 100000000000L ? point.timestamp * 1000 : point.timestamp;
             labels.add(format.format(new Date(timestamp)));
@@ -4191,6 +4469,37 @@ public class MainActivity extends Activity {
         }
     }
 
+    private static class IndexData {
+        String code = "";
+        String high = "--";
+        String low = "--";
+        String volume = "--";
+        double current;
+        double changePercent;
+
+        JSONObject toJson() throws JSONException {
+            JSONObject item = new JSONObject();
+            item.put("code", code);
+            item.put("high", high);
+            item.put("low", low);
+            item.put("volume", volume);
+            item.put("current", current);
+            item.put("changePercent", changePercent);
+            return item;
+        }
+
+        static IndexData fromJson(JSONObject item) {
+            IndexData index = new IndexData();
+            index.code = item.optString("code");
+            index.high = item.optString("high", "--");
+            index.low = item.optString("low", "--");
+            index.volume = item.optString("volume", "--");
+            index.current = item.optDouble("current");
+            index.changePercent = item.optDouble("changePercent");
+            return index;
+        }
+    }
+
     private static class Market {
         String status = "Unknown";
         String volume = "--";
@@ -4200,6 +4509,7 @@ public class MainActivity extends Activity {
         double change;
         long updatedAt = System.currentTimeMillis();
         final List<Stock> stocks = new ArrayList<>();
+        final List<IndexData> indices = new ArrayList<>();
 
         JSONObject toJson() {
             JSONObject result = new JSONObject();
@@ -4214,6 +4524,9 @@ public class MainActivity extends Activity {
                 result.put("updatedAt", updatedAt);
                 for (Stock stock : stocks) items.put(stock.toJson());
                 result.put("stocks", items);
+                JSONArray indexItems = new JSONArray();
+                for (IndexData index : indices) indexItems.put(index.toJson());
+                result.put("indices", indexItems);
             } catch (JSONException error) {
                 return result;
             }
@@ -4234,6 +4547,13 @@ public class MainActivity extends Activity {
                 for (int i = 0; i < items.length(); i++) {
                     JSONObject item = items.optJSONObject(i);
                     if (item != null) market.stocks.add(Stock.fromJson(item));
+                }
+            }
+            JSONArray indexItems = value.optJSONArray("indices");
+            if (indexItems != null) {
+                for (int i = 0; i < indexItems.length(); i++) {
+                    JSONObject item = indexItems.optJSONObject(i);
+                    if (item != null) market.indices.add(IndexData.fromJson(item));
                 }
             }
             return market;

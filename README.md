@@ -8,6 +8,8 @@ The Home dashboard summarizes the KSE-100 and locally saved portfolio, with sepa
 
 The Tools area adds a premium market-breadth view, stock screener shortcuts, stock-to-stock comparison, corporate payout/calendar access, official market-holiday navigation, cached payout records and annual EPS charts for available company financials. Notice refreshes can also send a local Android notification when watchlist or portfolio companies receive newly cached announcements; notification delivery is not guaranteed when the app is closed or Android background limits are active.
 
+The Advanced area provides premium native screens for ALLSHR, KSE-100, KSE-30 and KMI-30 index detail, derived sector performance, IPO/FPO and futures market links, and broker/top-10 participant report links. Stock details include source-derived 1-minute, 5-minute, 15-minute and 1-hour candle views alongside 1D and longer price charts. Intraday interval candles are generated from the public PSX intraday series and should be verified against official trading reports.
+
 The app checks GitHub Releases for a newer APK at startup and periodically while open. You can also open Settings and tap **Check for updates** at any time. When an update is available, it offers to download and install it. Android still requires the user to confirm installation; silent sideloaded updates are not allowed.
 
 Release APKs are signed with a permanent key supplied through GitHub Actions secrets. Create a key outside the repository and keep a secure backup:
