@@ -2,6 +2,7 @@ package pk.safarpsx.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -130,6 +131,8 @@ public class MainActivity extends Activity {
     private LinearLayout stockList;
     private LinearLayout portfolioContent;
     private LinearLayout stockDetailContent;
+    private TextView checklistProgressText;
+    private ProgressBar checklistProgressBar;
     private EditText searchInput;
     private Spinner sortSpinner;
     private TextView indexValue;
@@ -440,20 +443,23 @@ public class MainActivity extends Activity {
         scroll.addView(page);
 
         LinearLayout indexCard = cardContainer();
+        indexCard.setPadding(dp(16), dp(15), dp(16), dp(15));
+        indexCard.setBackground(gradientRounded(new int[]{NAVY_DARK, NAVY}, 20));
+        indexCard.setElevation(dp(4));
         LinearLayout indexTitleRow = horizontal();
         indexTitleRow.setGravity(Gravity.CENTER_VERTICAL);
-        indexTitleRow.addView(label("KSE-100 INDEX", 10, MUTED, true),
+        indexTitleRow.addView(label("KSE-100 INDEX", 10, Color.rgb(203, 213, 225), true),
                 new LinearLayout.LayoutParams(0, -2, 1));
-        refreshButton = buttonText("↻", TEAL_SOFT, TEAL);
+        refreshButton = buttonText("↻", Color.argb(35, 255, 255, 255), Color.WHITE);
         refreshButton.setTextSize(16);
         refreshButton.setContentDescription("Refresh market data");
         refreshButton.setOnClickListener(v -> refreshMarket(true));
-        indexTitleRow.addView(refreshButton, new LinearLayout.LayoutParams(dp(36), dp(32)));
+        indexTitleRow.addView(refreshButton, new LinearLayout.LayoutParams(dp(42), dp(42)));
         refreshButton.setPadding(dp(4), 0, dp(4), 0);
         indexCard.addView(indexTitleRow);
         LinearLayout indexLine = horizontal();
         indexLine.setGravity(Gravity.CENTER_VERTICAL);
-        indexValue = label("--", 25, TEXT, true);
+        indexValue = label("--", 29, Color.WHITE, true);
         indexLine.addView(indexValue, new LinearLayout.LayoutParams(0, -2, 1));
         indexChange = label("--", 11, GREEN, true);
         indexChange.setGravity(Gravity.CENTER);
@@ -461,7 +467,7 @@ public class MainActivity extends Activity {
         indexChange.setBackground(rounded(GREEN_BG, 16, GREEN_BG));
         indexLine.addView(indexChange);
         indexCard.addView(indexLine, margins(-1, -2, 0, 3, 0, 5));
-        updatedAt = label("Loading PSX market data...", 10, MUTED, false);
+        updatedAt = label("Loading PSX market data...", 10, Color.rgb(203, 213, 225), false);
         indexCard.addView(updatedAt);
         page.addView(indexCard, margins(-1, -2, 0, 0, 0, 10));
 
@@ -560,9 +566,25 @@ public class MainActivity extends Activity {
         scroll.addView(page);
 
         LinearLayout intro = cardContainer();
-        intro.addView(label("Stock Analysis Checklist", 19, TEXT, true));
-        intro.addView(label("Use these prompts for your own research.", 12, MUTED, false),
-                margins(-1, -2, 0, 4, 0, 0));
+        intro.setPadding(dp(16), dp(15), dp(16), dp(15));
+        LinearLayout introHeader = horizontal();
+        introHeader.setGravity(Gravity.CENTER_VERTICAL);
+        introHeader.addView(label("Company research", 16, TEXT, true),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        checklistProgressText = label("", 10, TEAL, true);
+        introHeader.addView(checklistProgressText);
+        intro.addView(introHeader);
+        intro.addView(label("A few useful checks before making your own decision.",
+                10, MUTED, false), margins(-1, -2, 0, 0, 0, 10));
+        checklistProgressBar = new ProgressBar(
+                this, null, android.R.attr.progressBarStyleHorizontal);
+        checklistProgressBar.setMax(CHECKLIST_ITEMS.length);
+        checklistProgressBar.setProgressTintList(
+                android.content.res.ColorStateList.valueOf(TEAL));
+        checklistProgressBar.setProgressBackgroundTintList(
+                android.content.res.ColorStateList.valueOf(BORDER));
+        updateChecklistProgress();
+        intro.addView(checklistProgressBar, new LinearLayout.LayoutParams(-1, dp(6)));
         page.addView(intro, margins(-1, -2, 0, 0, 0, 10));
         LinearLayout checklistCard = cardContainer();
         for (int i = 0; i < CHECKLIST_ITEMS.length; i++) {
@@ -578,11 +600,30 @@ public class MainActivity extends Activity {
             item.setOnCheckedChangeListener((buttonView, checked) -> {
                 checklistState[itemIndex] = checked;
                 saveChecklist();
+                updateChecklistProgress();
             });
         }
 
         page.addView(checklistCard);
+        LinearLayout note = cardContainer();
+        note.setBackground(rounded(TEAL_SOFT, 14, TEAL_SOFT));
+        note.addView(label("This checklist is a research aid, not investment advice.",
+                10, TEAL, true));
+        page.addView(note, margins(-1, -2, 0, 0, 0, 0));
         return scroll;
+    }
+
+    private void updateChecklistProgress() {
+        int completed = 0;
+        for (boolean checked : checklistState) {
+            if (checked) completed++;
+        }
+        if (checklistProgressText != null) {
+            checklistProgressText.setText(completed + " of " + CHECKLIST_ITEMS.length + " complete");
+        }
+        if (checklistProgressBar != null) {
+            checklistProgressBar.setProgress(completed);
+        }
     }
 
     private ScrollView buildStockDetailPage() {
@@ -1222,16 +1263,158 @@ public class MainActivity extends Activity {
     }
 
     private void showSettings() {
-        new AlertDialog.Builder(this)
-                .setTitle("Safar PSX Settings")
-                .setMessage("Version " + BuildConfig.VERSION_NAME
-                        + "\nMarket data refreshes automatically while the app is open."
-                        + "\nYour watchlist, portfolio and checklist stay on this device."
-                        + "\nCheck for a newer app version whenever you like.")
-                .setNeutralButton("Check for updates", (dialog, which) -> checkForUpdates(true))
-                .setNegativeButton("Backup / Restore", (dialog, which) -> showBackupOptions())
-                .setPositiveButton("Done", null)
-                .show();
+        Dialog dialog = new Dialog(this);
+        LinearLayout screen = vertical();
+        screen.setBackgroundColor(BACKGROUND);
+
+        LinearLayout header = horizontal();
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(16), dp(12), dp(16), dp(14));
+        header.setBackground(gradientRounded(new int[]{NAVY_DARK, NAVY}, 0));
+        TextView back = buttonText("‹", Color.argb(35, 255, 255, 255), Color.WHITE);
+        back.setTextSize(25);
+        back.setContentDescription("Close settings");
+        back.setOnClickListener(v -> dialog.dismiss());
+        header.addView(back, margins(dp(42), dp(42), 0, 0, 12, 0));
+
+        LinearLayout heading = vertical();
+        heading.addView(label("Settings", 19, Color.WHITE, true));
+        heading.addView(label("Manage your app and local data", 10,
+                Color.rgb(203, 213, 225), false), margins(-1, -2, 0, 3, 0, 0));
+        header.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
+        screen.addView(header);
+
+        ScrollView scroll = new ScrollView(this);
+        disableForceDark(scroll);
+        scroll.setFillViewport(false);
+        LinearLayout content = vertical();
+        content.setPadding(dp(14), dp(16), dp(14), dp(12));
+        scroll.addView(content);
+
+        LinearLayout marketGroup = settingsGroup(content, "MARKET DATA");
+        addSettingsRow(marketGroup, "↻", "Refresh PSX prices",
+                "Update market data from the public PSX portal", "›",
+                () -> {
+                    dialog.dismiss();
+                    refreshMarket(true);
+                });
+        addSettingsRow(marketGroup, "↑", "Check for app updates",
+                "Look for the latest Safar PSX version", "›",
+                () -> {
+                    dialog.dismiss();
+                    checkForUpdates(true);
+                });
+
+        LinearLayout dataGroup = settingsGroup(content, "YOUR DATA");
+        addSettingsRow(dataGroup, "▣", "Backup or restore",
+                "Save or restore your portfolio and watchlist", "›",
+                () -> {
+                    dialog.dismiss();
+                    showBackupOptions();
+                });
+        addSettingsRow(dataGroup, "⇩", "Export portfolio CSV",
+                "Create a spreadsheet of your current holdings", "›",
+                () -> {
+                    dialog.dismiss();
+                    requestPortfolioCsvExport();
+                });
+
+        LinearLayout alertsGroup = settingsGroup(content, "PRICE ALERTS");
+        addSettingsRow(alertsGroup, "◎", "Notifications",
+                "Price alerts are checked when market data refreshes", "›",
+                () -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                            && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                            == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        AppToast.makeText(this, "Price alert notifications are enabled.",
+                                Toast.LENGTH_SHORT).show();
+                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        requestAlertNotificationPermission();
+                    } else {
+                        AppToast.makeText(this,
+                                "Price alert notifications are managed by Android settings.",
+                                Toast.LENGTH_SHORT).show();
+                    }
+                });
+
+        LinearLayout aboutGroup = settingsGroup(content, "ABOUT");
+        addSettingsRow(aboutGroup, "i", "App version",
+                "Safar PSX " + BuildConfig.VERSION_NAME, "", null);
+        addSettingsRow(aboutGroup, "↗", "Data and privacy",
+                "Public PSX data; your saved information stays on this device.", "", null);
+
+        TextView note = label("PSX data may be delayed. Safar PSX is for information only and does not provide investment advice.",
+                10, MUTED, false);
+        note.setLineSpacing(dp(2), 1f);
+        content.addView(note, margins(-1, -2, 0, dp(8), 0, 0));
+        screen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        dialog.setContentView(screen);
+        dialog.setCancelable(true);
+        dialog.show();
+        android.view.Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawableResource(android.R.color.transparent);
+            window.setLayout(android.view.WindowManager.LayoutParams.MATCH_PARENT,
+                    android.view.WindowManager.LayoutParams.MATCH_PARENT);
+            window.setStatusBarColor(NAVY_DARK);
+            window.setNavigationBarColor(PANEL);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+            }
+        }
+    }
+
+    private LinearLayout settingsGroup(LinearLayout content, String title) {
+        content.addView(label(title, 10, MUTED, true), margins(-1, -2, 2, 0, 2, 7));
+        LinearLayout group = vertical();
+        group.setBackground(rounded(PANEL, 17, BORDER));
+        group.setElevation(dp(1));
+        content.addView(group, margins(-1, -2, 0, 0, 0, 15));
+        return group;
+    }
+
+    private void addSettingsRow(LinearLayout group, String icon, String title,
+                                String subtitle, String trailing, Runnable action) {
+        if (group.getChildCount() > 0) {
+            View divider = new View(this);
+            divider.setBackgroundColor(BORDER);
+            group.addView(divider, margins(-1, dp(1), 0, dp(1), 0, 1));
+        }
+
+        LinearLayout row = horizontal();
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), dp(10), dp(12), dp(10));
+
+        TextView iconView = label(icon, 17, TEAL, true);
+        iconView.setGravity(Gravity.CENTER);
+        iconView.setBackground(rounded(TEAL_SOFT, 11, TEAL_SOFT));
+        row.addView(iconView, margins(dp(38), dp(38), 0, 0, 11, 0));
+
+        LinearLayout copy = vertical();
+        copy.addView(label(title, 12, TEXT, true));
+        if (!subtitle.isEmpty()) {
+            TextView detail = label(subtitle, 9, MUTED, false);
+            detail.setMaxLines(2);
+            detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            copy.addView(detail, margins(-1, -2, 0, 2, 0, 0));
+        }
+        row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
+
+        if (!trailing.isEmpty()) {
+            TextView end = label(trailing, 20, MUTED, false);
+            end.setGravity(Gravity.CENTER);
+            row.addView(end, new LinearLayout.LayoutParams(dp(26), -2));
+        }
+        if (action != null) {
+            row.setClickable(true);
+            row.setFocusable(true);
+            row.setBackground(new android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(TEAL_SOFT),
+                    null, rounded(PANEL, 14, PANEL)));
+            row.setOnClickListener(v -> action.run());
+        }
+        group.addView(row, new LinearLayout.LayoutParams(-1, -2));
     }
 
     private void showBackupOptions() {
@@ -2091,6 +2274,9 @@ public class MainActivity extends Activity {
 
     private void renderQuoteTab() {
         LinearLayout card = cardContainer();
+        card.setPadding(dp(16), dp(15), dp(16), dp(15));
+        card.setBackground(gradientRounded(new int[]{NAVY_DARK, NAVY}, 20));
+        card.setElevation(dp(4));
         double officialPrice = stockDetails == null ? 0 : number(stockDetails.price);
         double price = officialPrice > 0 ? officialPrice : selectedStock.current;
         double officialChange = stockDetails == null || stockDetails.change.isEmpty()
@@ -2100,16 +2286,18 @@ public class MainActivity extends Activity {
         double changePercent = stockDetails != null && !stockDetails.changePercent.isEmpty()
                 ? number(stockDetails.changePercent)
                 : (reference == 0 ? 0 : change / reference * 100);
-        int movementColor = change > 0 ? GREEN : change < 0 ? RED : MUTED;
-        card.addView(label("LAST TRADED PRICE", 9, MUTED, true));
-        card.addView(label("PKR " + format(price), 25, TEXT, true), margins(-1, -2, 0, 3, 0, 4));
+        int movementColor = change > 0 ? Color.rgb(110, 231, 183)
+                : change < 0 ? Color.rgb(252, 165, 165) : Color.rgb(203, 213, 225);
+        card.addView(label("LAST TRADED PRICE", 9, Color.rgb(203, 213, 225), true));
+        card.addView(label("PKR " + format(price), 28, Color.WHITE, true),
+                margins(-1, -2, 0, 3, 0, 4));
         String directionText = change > 0 ? "Positive price movement today"
                 : change < 0 ? "Negative price movement today" : "Flat price movement today";
         card.addView(label((change > 0 ? "+" : "") + format(change) + "  ("
                 + (changePercent > 0 ? "+" : "") + format(changePercent) + "%)  ·  " + directionText,
                 10, movementColor, true));
         card.addView(label("Price direction only; this is not an investment recommendation.",
-                9, MUTED, false), margins(-1, -2, 0, 5, 0, 0));
+                9, Color.rgb(203, 213, 225), false), margins(-1, -2, 0, 5, 0, 0));
         stockDetailContent.addView(card, margins(-1, -2, 0, 0, 0, 10));
 
         String[][] metrics = {
@@ -2716,6 +2904,13 @@ public class MainActivity extends Activity {
         drawable.setColor(color);
         drawable.setCornerRadius(dp(radius));
         drawable.setStroke(dp(1), stroke);
+        return drawable;
+    }
+
+    private GradientDrawable gradientRounded(int[] colors, int radius) {
+        GradientDrawable drawable = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR, colors);
+        drawable.setCornerRadius(dp(radius));
         return drawable;
     }
 
