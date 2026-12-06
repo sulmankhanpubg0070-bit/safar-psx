@@ -104,13 +104,6 @@ public class MainActivity extends Activity {
     private static final String USER_AGENT = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
     private static final long REFRESH_MS = 5 * 60 * 1000L;
     private static final long UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000L;
-    private static final String[] CHECKLIST_ITEMS = {
-            "Strong core cash flows and ROE",
-            "Manageable debt and interest cover",
-            "Review insider/promoter share pledging",
-            "Read the latest auditor opinion and footnotes"
-    };
-
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final List<Stock> stocks = new ArrayList<>();
@@ -119,7 +112,6 @@ public class MainActivity extends Activity {
     private final Map<String, LinearLayout> navItems = new LinkedHashMap<>();
     private final List<Holding> holdings = new ArrayList<>();
     private final List<DividendEntry> dividendEntries = new ArrayList<>();
-    private final boolean[] checklistState = new boolean[CHECKLIST_ITEMS.length];
     private JSONObject history = new JSONObject();
     private JSONArray portfolioHistory = new JSONArray();
     private Market market = new Market();
@@ -128,16 +120,15 @@ public class MainActivity extends Activity {
     private ScrollView marketScroll;
     private ScrollView portfolioScroll;
     private ScrollView dividendScroll;
-    private ScrollView checklistScroll;
+    private ScrollView alertsScroll;
     private ScrollView stockDetailScroll;
     private LinearLayout filterRow;
     private LinearLayout stockList;
     private LinearLayout homeContent;
     private LinearLayout portfolioContent;
     private LinearLayout dividendContent;
+    private LinearLayout alertsContent;
     private LinearLayout stockDetailContent;
-    private TextView checklistProgressText;
-    private ProgressBar checklistProgressBar;
     private EditText searchInput;
     private Spinner sortSpinner;
     private TextView indexValue;
@@ -309,17 +300,6 @@ public class MainActivity extends Activity {
         }
 
         try {
-            JSONArray savedChecklist = new JSONArray(
-                    getSharedPreferences(PREFERENCES, MODE_PRIVATE).getString("analysisChecklist", "[]")
-            );
-            for (int i = 0; i < checklistState.length && i < savedChecklist.length(); i++) {
-                checklistState[i] = savedChecklist.optBoolean(i, false);
-            }
-        } catch (JSONException error) {
-            AppToast.makeText(this, "Saved checklist could not be read.", Toast.LENGTH_SHORT).show();
-        }
-
-        try {
             String savedHistory = getSharedPreferences(PREFERENCES, MODE_PRIVATE).getString("history", "{}");
             history = new JSONObject(savedHistory);
         } catch (JSONException error) {
@@ -359,12 +339,12 @@ public class MainActivity extends Activity {
                 new int[]{NAVY_DARK, NAVY}
         );
         headerBackground.setCornerRadii(new float[]{0, 0, 0, 0, dp(22), dp(22), dp(22), dp(22)});
-        headerContainer.setPadding(0, 0, 0, dp(14));
+        headerContainer.setPadding(0, 0, 0, dp(8));
         headerContainer.setBackground(headerBackground);
 
         LinearLayout header = horizontal();
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(16), dp(10), dp(14), dp(4));
+        header.setPadding(dp(16), dp(6), dp(14), dp(2));
 
         ImageView brandLogo = new ImageView(this);
         disableForceDark(brandLogo);
@@ -374,12 +354,12 @@ public class MainActivity extends Activity {
         brandLogo.setBackground(rounded(Color.argb(35, 255, 255, 255), 10,
                 Color.argb(70, 255, 255, 255)));
         brandLogo.setClipToOutline(true);
-        header.addView(brandLogo, margins(dp(42), dp(42), 0, 0, 8, 0));
+        header.addView(brandLogo, margins(dp(38), dp(38), 0, 0, 8, 0));
 
         LinearLayout brand = vertical();
         LinearLayout brandName = horizontal();
-        brandName.addView(label("Safar", 17, Color.WHITE, true));
-        brandName.addView(label("PSX", 17, Color.rgb(251, 191, 36), true));
+        brandName.addView(label("Safar", 16, Color.WHITE, true));
+        brandName.addView(label("PSX", 16, Color.rgb(251, 191, 36), true));
         brand.addView(brandName);
         brand.addView(label("Your Wealth Journey", 10, Color.rgb(203, 213, 225), false));
         header.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
@@ -394,7 +374,7 @@ public class MainActivity extends Activity {
 
         LinearLayout headerMeta = horizontal();
         headerMeta.setGravity(Gravity.CENTER_VERTICAL);
-        headerMeta.setPadding(dp(16), dp(8), dp(16), 0);
+        headerMeta.setPadding(dp(16), dp(5), dp(16), 0);
         headerMeta.addView(label("Welcome, Investor", 10, Color.rgb(226, 232, 240), true),
                 new LinearLayout.LayoutParams(0, -2, 1));
         headerMeta.addView(label("Free PSX market data", 9, Color.rgb(203, 213, 225), false));
@@ -404,19 +384,19 @@ public class MainActivity extends Activity {
         contentFrame = new FrameLayout(this);
         disableForceDark(contentFrame);
         LinearLayout.LayoutParams contentParams = new LinearLayout.LayoutParams(-1, 0, 1);
-        contentParams.topMargin = -dp(22);
+        contentParams.topMargin = -dp(10);
         root.addView(contentFrame, contentParams);
 
         homeScroll = buildHomePage();
         marketScroll = buildMarketPage();
         portfolioScroll = buildPortfolioPage();
         dividendScroll = buildDividendPage();
-        checklistScroll = buildChecklistPage();
+        alertsScroll = buildAlertsPage();
         contentFrame.addView(homeScroll, new FrameLayout.LayoutParams(-1, -1));
         contentFrame.addView(marketScroll, new FrameLayout.LayoutParams(-1, -1));
         contentFrame.addView(portfolioScroll, new FrameLayout.LayoutParams(-1, -1));
         contentFrame.addView(dividendScroll, new FrameLayout.LayoutParams(-1, -1));
-        contentFrame.addView(checklistScroll, new FrameLayout.LayoutParams(-1, -1));
+        contentFrame.addView(alertsScroll, new FrameLayout.LayoutParams(-1, -1));
         stockDetailScroll = buildStockDetailPage();
         contentFrame.addView(stockDetailScroll, new FrameLayout.LayoutParams(-1, -1));
 
@@ -426,11 +406,11 @@ public class MainActivity extends Activity {
         bottomNav.setBackgroundColor(PANEL);
         bottomNav.setElevation(dp(8));
         addNavItem(bottomNav, "home", "⌂", "Home");
-        addNavItem(bottomNav, "portfolio", "💼", "Portfolio");
         addNavItem(bottomNav, "market", "📈", "Market");
+        addNavItem(bottomNav, "watchlist", "★", "Watchlist");
+        addNavItem(bottomNav, "portfolio", "💼", "Portfolio");
         addNavItem(bottomNav, "dividends", "●", "Dividends");
-        addNavItem(bottomNav, "watchlist", "★", "Saved");
-        addNavItem(bottomNav, "checklist", "✅", "Checklist");
+        addNavItem(bottomNav, "alerts", "◎", "Alerts");
         root.addView(bottomNav, margins(-1, dp(64), 0, 0, 0, 0));
 
         root.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -541,7 +521,7 @@ public class MainActivity extends Activity {
         addFilter(filterRow, "All", "all");
         addFilter(filterRow, "Gainers", "gainers");
         addFilter(filterRow, "Losers", "losers");
-        addFilter(filterRow, "Saved", "watchlist");
+        addFilter(filterRow, "Watchlist", "watchlist");
         addFilter(filterRow, "Near 52W high", "high52");
         addFilter(filterRow, "Near 52W low", "low52");
         filterScroll.addView(filterRow);
@@ -604,73 +584,14 @@ public class MainActivity extends Activity {
         return scroll;
     }
 
-    private ScrollView buildChecklistPage() {
+    private ScrollView buildAlertsPage() {
         ScrollView scroll = new ScrollView(this);
         disableForceDark(scroll);
         scroll.setFillViewport(true);
-        LinearLayout page = vertical();
-        page.setPadding(dp(14), dp(12), dp(14), dp(22));
-        scroll.addView(page);
-
-        LinearLayout intro = cardContainer();
-        intro.setPadding(dp(16), dp(15), dp(16), dp(15));
-        LinearLayout introHeader = horizontal();
-        introHeader.setGravity(Gravity.CENTER_VERTICAL);
-        introHeader.addView(label("Company research", 16, TEXT, true),
-                new LinearLayout.LayoutParams(0, -2, 1));
-        checklistProgressText = label("", 10, TEAL, true);
-        introHeader.addView(checklistProgressText);
-        intro.addView(introHeader);
-        intro.addView(label("A few useful checks before making your own decision.",
-                10, MUTED, false), margins(-1, -2, 0, 0, 0, 10));
-        checklistProgressBar = new ProgressBar(
-                this, null, android.R.attr.progressBarStyleHorizontal);
-        checklistProgressBar.setMax(CHECKLIST_ITEMS.length);
-        checklistProgressBar.setProgressTintList(
-                android.content.res.ColorStateList.valueOf(TEAL));
-        checklistProgressBar.setProgressBackgroundTintList(
-                android.content.res.ColorStateList.valueOf(BORDER));
-        updateChecklistProgress();
-        intro.addView(checklistProgressBar, new LinearLayout.LayoutParams(-1, dp(6)));
-        page.addView(intro, margins(-1, -2, 0, 0, 0, 10));
-        LinearLayout checklistCard = cardContainer();
-        for (int i = 0; i < CHECKLIST_ITEMS.length; i++) {
-            final int itemIndex = i;
-            CheckBox item = new CheckBox(this);
-            disableForceDark(item);
-            item.setText(CHECKLIST_ITEMS[i]);
-            item.setTextSize(13);
-            item.setTextColor(TEXT);
-            item.setButtonTintList(android.content.res.ColorStateList.valueOf(TEAL));
-            item.setChecked(checklistState[i]);
-            checklistCard.addView(item, margins(-1, -2, 0, 0, 0, 4));
-            item.setOnCheckedChangeListener((buttonView, checked) -> {
-                checklistState[itemIndex] = checked;
-                saveChecklist();
-                updateChecklistProgress();
-            });
-        }
-
-        page.addView(checklistCard);
-        LinearLayout note = cardContainer();
-        note.setBackground(rounded(TEAL_SOFT, 14, TEAL_SOFT));
-        note.addView(label("This checklist is a research aid, not investment advice.",
-                10, TEAL, true));
-        page.addView(note, margins(-1, -2, 0, 0, 0, 0));
+        alertsContent = vertical();
+        alertsContent.setPadding(dp(14), dp(12), dp(14), dp(22));
+        scroll.addView(alertsContent);
         return scroll;
-    }
-
-    private void updateChecklistProgress() {
-        int completed = 0;
-        for (boolean checked : checklistState) {
-            if (checked) completed++;
-        }
-        if (checklistProgressText != null) {
-            checklistProgressText.setText(completed + " of " + CHECKLIST_ITEMS.length + " complete");
-        }
-        if (checklistProgressBar != null) {
-            checklistProgressBar.setProgress(completed);
-        }
     }
 
     private ScrollView buildStockDetailPage() {
@@ -707,7 +628,7 @@ public class MainActivity extends Activity {
         portfolioScroll.setVisibility("portfolio".equals(tab) ? View.VISIBLE : View.GONE);
         marketScroll.setVisibility(showMarket ? View.VISIBLE : View.GONE);
         dividendScroll.setVisibility("dividends".equals(tab) ? View.VISIBLE : View.GONE);
-        checklistScroll.setVisibility("checklist".equals(tab) ? View.VISIBLE : View.GONE);
+        alertsScroll.setVisibility("alerts".equals(tab) ? View.VISIBLE : View.GONE);
         stockDetailScroll.setVisibility(View.GONE);
 
         if ("watchlist".equals(tab)) {
@@ -1374,14 +1295,6 @@ public class MainActivity extends Activity {
             Log.e("SafarPSX", "Could not save portfolio holdings.", error);
             AppToast.makeText(this, "Portfolio could not be saved.", Toast.LENGTH_LONG).show();
         }
-    }
-
-    private void saveChecklist() {
-        JSONArray items = new JSONArray();
-        for (boolean checked : checklistState) items.put(checked);
-        getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
-                .putString("analysisChecklist", items.toString())
-                .apply();
     }
 
     private void showSettings() {
@@ -2075,6 +1988,7 @@ public class MainActivity extends Activity {
         renderHome();
         renderPortfolio();
         renderDividends();
+        renderAlerts();
         if ("details".equals(activeTab) && selectedStock != null) {
             Stock latest = findStock(selectedStock.symbol);
             if (latest != null) selectedStock = latest;
@@ -2251,7 +2165,7 @@ public class MainActivity extends Activity {
                 new LinearLayout.LayoutParams(0, dp(44), 1));
         quickActions.addView(homeAction("＋ Dividend", () -> showDividendEditor(null)),
                 margins(0, dp(44), 7, 0, 7, 0));
-        quickActions.addView(homeAction("★ Saved", () -> selectTab("watchlist")),
+        quickActions.addView(homeAction("★ Watchlist", () -> selectTab("watchlist")),
                 new LinearLayout.LayoutParams(0, dp(44), 1));
         homeContent.addView(quickActions, margins(-1, -2, 0, 0, 0, 14));
 
@@ -2414,6 +2328,56 @@ public class MainActivity extends Activity {
             }
         }
         dividendContent.post(() -> dividendScroll.scrollTo(0, previousScrollY));
+    }
+
+    private void renderAlerts() {
+        if (alertsContent == null) return;
+        alertsContent.removeAllViews();
+
+        LinearLayout heading = horizontal();
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        heading.addView(label("Price alerts", 17, TEXT, true),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        TextView count = label(priceAlerts.size() + " active", 9, TEAL, true);
+        count.setPadding(dp(8), dp(5), dp(8), dp(5));
+        count.setBackground(rounded(TEAL_SOFT, 14, TEAL_SOFT));
+        heading.addView(count);
+        alertsContent.addView(heading, margins(-1, -2, 0, 0, 0, 10));
+
+        if (priceAlerts.isEmpty()) {
+            LinearLayout empty = cardContainer();
+            empty.addView(label("No price alerts set", 13, TEXT, true));
+            empty.addView(label("Open a stock and tap Alert to set your target.",
+                    10, MUTED, false), margins(-1, -2, 0, 5, 0, 9));
+            TextView browse = buttonText("Browse stocks", TEAL, Color.WHITE);
+            browse.setOnClickListener(v -> selectTab("market"));
+            empty.addView(browse, new LinearLayout.LayoutParams(-1, dp(44)));
+            alertsContent.addView(empty);
+            return;
+        }
+
+        List<PriceAlert> sorted = new ArrayList<>(priceAlerts.values());
+        Collections.sort(sorted, (left, right) -> left.symbol.compareToIgnoreCase(right.symbol));
+        for (PriceAlert alert : sorted) {
+            Stock stock = findStock(alert.symbol);
+            LinearLayout card = cardContainer();
+            card.setOnClickListener(v -> {
+                if (stock != null) openStockDetails(stock);
+            });
+            card.addView(label(alert.symbol, 12, TEAL, true));
+            card.addView(label((alert.above ? "Above " : "Below ") + "PKR " + format(alert.target),
+                    14, TEXT, true), margins(-1, -2, 0, 4, 0, 4));
+            if (stock != null) {
+                card.addView(label("Current: PKR " + format(stock.current),
+                        10, MUTED, false));
+            }
+            TextView edit = label("Edit alert  ›", 10, TEAL, true);
+            edit.setOnClickListener(v -> {
+                if (stock != null) showPriceAlertEditor(stock);
+            });
+            card.addView(edit, margins(-1, -2, 0, 7, 0, 0));
+            alertsContent.addView(card, margins(-1, -2, 0, 0, 0, 9));
+        }
     }
 
     private View dividendCard(DividendEntry entry) {
@@ -2714,7 +2678,7 @@ public class MainActivity extends Activity {
         portfolioScroll.setVisibility(View.GONE);
         marketScroll.setVisibility(View.GONE);
         dividendScroll.setVisibility(View.GONE);
-        checklistScroll.setVisibility(View.GONE);
+        alertsScroll.setVisibility(View.GONE);
         stockDetailScroll.setVisibility(View.VISIBLE);
         stockDetailScroll.scrollTo(0, 0);
         updateNavigationStyles(detailOriginTab);
