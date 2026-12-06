@@ -167,6 +167,7 @@ public class MainActivity extends Activity {
     private String advancedSection = "Indices";
     private PsxDataScraper.AdvancedData advancedData;
     private String advancedDataError = "";
+    private Stock.ScreenerCriteria screenerCriteria;
 
     private final Runnable periodicRefresh = new Runnable() {
         @Override
@@ -191,6 +192,9 @@ public class MainActivity extends Activity {
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         } else {
             getWindow().setNavigationBarColor(NAVY_DARK);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            getWindow().setNavigationBarContrastEnforced(false);
         }
         loadPreferences();
         createNotificationChannel();
@@ -443,11 +447,9 @@ public class MainActivity extends Activity {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 Insets statusInsets = insets.getInsets(
                         WindowInsets.Type.statusBars() | WindowInsets.Type.displayCutout());
-                Insets navigationInsets = insets.getInsetsIgnoringVisibility(
-                        WindowInsets.Type.navigationBars());
-                Insets gestureInsets = insets.getInsets(WindowInsets.Type.systemGestures());
+                Insets navigationInsets = insets.getInsets(WindowInsets.Type.navigationBars());
                 topInset = statusInsets.top;
-                bottomInset = Math.max(navigationInsets.bottom, gestureInsets.bottom);
+                bottomInset = navigationInsets.bottom;
             } else {
                 topInset = insets.getSystemWindowInsetTop();
                 bottomInset = insets.getSystemWindowInsetBottom();
@@ -550,6 +552,23 @@ public class MainActivity extends Activity {
         addFilter(filterRow, "Near 52W low", "low52");
         filterScroll.addView(filterRow);
         page.addView(filterScroll, margins(-1, dp(48), 0, 0, 0, 8));
+
+        LinearLayout screenerActions = horizontal();
+        TextView filtersButton = buttonText("Advanced filters", TEAL_SOFT, TEAL);
+        filtersButton.setTextSize(10);
+        filtersButton.setOnClickListener(v -> showScreenerDialog());
+        screenerActions.addView(filtersButton, margins(-2, dp(36), 0, 0, 7, 0));
+        TextView clearFiltersButton = buttonText("Clear", PANEL, MUTED);
+        clearFiltersButton.setTextSize(10);
+        clearFiltersButton.setOnClickListener(v -> {
+            screenerCriteria = null;
+            direction = "all";
+            selectedSector = "all";
+            updateFilterStyles();
+            render();
+        });
+        screenerActions.addView(clearFiltersButton, margins(-2, dp(36), 0, 0, 0, 0));
+        page.addView(screenerActions, margins(-1, -2, 0, 0, 0, 7));
 
         LinearLayout sorting = horizontal();
         sorting.addView(label("Sort:", 11, MUTED, false), centeredParams());
@@ -1412,6 +1431,11 @@ public class MainActivity extends Activity {
         return new DecimalFormat("+#,##0.0;-#,##0.0", DecimalFormatSymbols.getInstance(Locale.US)).format(value);
     }
 
+    private String formatPercentPrecise(double value) {
+        return new DecimalFormat("+#,##0.00;-#,##0.00",
+                DecimalFormatSymbols.getInstance(Locale.US)).format(value);
+    }
+
     private String formatCompact(double value) {
         if (value >= 1_000_000_000d) return format(value / 1_000_000_000d) + "B";
         if (value >= 1_000_000d) return format(value / 1_000_000d) + "M";
@@ -2167,7 +2191,12 @@ public class MainActivity extends Activity {
                     || (direction.equals("low52") && isNear52WeekLow(stock));
             boolean sectorMatches = selectedSector.equals("all")
                     || stock.sector.equalsIgnoreCase(selectedSector);
-            if (matches && directionMatches && sectorMatches) visible.add(stock);
+            PsxDataScraper.CompanyData company = screenerCriteria != null
+                    && screenerCriteria.needsFundamentals()
+                    ? loadCachedCompany(stock.symbol) : null;
+            boolean screenerMatches = screenerCriteria == null
+                    || screenerCriteria.matches(stock, company);
+            if (matches && directionMatches && sectorMatches && screenerMatches) visible.add(stock);
         }
 
         int sort = sortSpinner == null ? 0 : sortSpinner.getSelectedItemPosition();
@@ -2185,7 +2214,8 @@ public class MainActivity extends Activity {
 
         if (resultCount != null) {
             resultCount.setText(visible.size() + " stocks"
-                    + (selectedSector.equals("all") ? "" : " · " + selectedSector));
+                    + (selectedSector.equals("all") ? "" : " · " + selectedSector)
+                    + (screenerCriteria == null ? "" : " · Filters active"));
         }
         if (visible.isEmpty()) {
             String emptyText;
@@ -2447,32 +2477,137 @@ public class MainActivity extends Activity {
     }
 
     private void showScreenerDialog() {
-        String[] options = {
-                "All listed stocks",
-                "Top gainers",
-                "Top losers",
-                "Most active",
-                "Near 52-week high",
-                "Near 52-week low",
-                "Watchlist"
-        };
-        new AlertDialog.Builder(this)
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout form = vertical();
+        form.setPadding(dp(18), dp(10), dp(18), dp(10));
+
+        Spinner sector = new Spinner(this);
+        List<String> sectors = new ArrayList<>();
+        sectors.add("All sectors");
+        Set<String> seenSectors = new HashSet<>();
+        for (Stock stock : stocks) {
+            if (!stock.sector.trim().isEmpty() && seenSectors.add(stock.sector.trim())) {
+                sectors.add(stock.sector.trim());
+            }
+        }
+        sector.setAdapter(new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item, sectors));
+        if (screenerCriteria != null && !screenerCriteria.sector.isEmpty()) {
+            int selected = sectors.indexOf(screenerCriteria.sector);
+            if (selected >= 0) sector.setSelection(selected);
+        }
+        form.addView(label("Sector", 10, MUTED, true));
+        form.addView(sector, margins(-1, dp(44), 0, 3, 0, 8));
+
+        EditText[] price = addScreenerRange(form, "Price · PKR", "Min", "Max",
+                screenerCriteria == null ? null : screenerCriteria.minPrice,
+                screenerCriteria == null ? null : screenerCriteria.maxPrice, false);
+        EditText[] volumeInputs = addScreenerRange(form, "Daily volume · shares", "Min", "Max",
+                screenerCriteria == null ? null : screenerCriteria.minVolume,
+                screenerCriteria == null ? null : screenerCriteria.maxVolume, false);
+        EditText[] changeInputs = addScreenerRange(form, "Daily change · %", "Min", "Max",
+                screenerCriteria == null ? null : screenerCriteria.minChange,
+                screenerCriteria == null ? null : screenerCriteria.maxChange, true);
+        EditText[] peInputs = addScreenerRange(form, "P/E ratio", "Min", "Max",
+                screenerCriteria == null ? null : screenerCriteria.minPe,
+                screenerCriteria == null ? null : screenerCriteria.maxPe, false);
+        EditText[] yieldInputs = addScreenerRange(form, "Dividend yield · %", "Min", "Max",
+                screenerCriteria == null ? null : screenerCriteria.minYield,
+                screenerCriteria == null ? null : screenerCriteria.maxYield, false);
+        form.addView(label("P/E and dividend yield only match stocks with those figures in the cached PSX company data.",
+                9, MUTED, false), margins(-1, -2, 0, 4, 0, 0));
+        scroll.addView(form);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Stock screener")
-                .setItems(options, (dialog, which) -> {
-                    if (which == 0) direction = "all";
-                    else if (which == 1) direction = "gainers";
-                    else if (which == 2) direction = "losers";
-                    else if (which == 3) direction = "all";
-                    else if (which == 4) direction = "high52";
-                    else if (which == 5) direction = "low52";
-                    else direction = "watchlist";
-                    if (sortSpinner != null) {
-                        sortSpinner.setSelection(which == 3 ? 0 : which == 1 || which == 2 ? 2 : 0);
-                    }
-                    selectTab("market");
-                })
+                .setView(scroll)
                 .setNegativeButton("Cancel", null)
-                .show();
+                .setNeutralButton("Clear filters", null)
+                .setPositiveButton("Apply filters", null)
+                .create();
+        dialog.setOnShowListener(ignored -> {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+                screenerCriteria = null;
+                direction = "all";
+                selectedSector = "all";
+                dialog.dismiss();
+                selectTab("market");
+            });
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                try {
+                    Stock.ScreenerCriteria criteria = new Stock.ScreenerCriteria();
+                    criteria.sector = sector.getSelectedItemPosition() == 0
+                            ? "" : sector.getSelectedItem().toString();
+                    criteria.minPrice = optionalNumber(price[0], "Minimum price");
+                    criteria.maxPrice = optionalNumber(price[1], "Maximum price");
+                    criteria.minVolume = optionalNumber(volumeInputs[0], "Minimum volume");
+                    criteria.maxVolume = optionalNumber(volumeInputs[1], "Maximum volume");
+                    criteria.minChange = optionalNumber(changeInputs[0], "Minimum change");
+                    criteria.maxChange = optionalNumber(changeInputs[1], "Maximum change");
+                    criteria.minPe = optionalNumber(peInputs[0], "Minimum P/E");
+                    criteria.maxPe = optionalNumber(peInputs[1], "Maximum P/E");
+                    criteria.minYield = optionalNumber(yieldInputs[0], "Minimum yield");
+                    criteria.maxYield = optionalNumber(yieldInputs[1], "Maximum yield");
+                    if (!criteria.isValid()) {
+                        AppToast.makeText(this, "Each minimum must be less than or equal to its maximum.",
+                                Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    screenerCriteria = criteria.hasFilters() ? criteria : null;
+                    direction = "all";
+                    selectedSector = "all";
+                    dialog.dismiss();
+                    selectTab("market");
+                } catch (NumberFormatException error) {
+                    AppToast.makeText(this, error.getMessage(), Toast.LENGTH_SHORT).show();
+                }
+            });
+        });
+        dialog.show();
+    }
+
+    private EditText[] addScreenerRange(LinearLayout form, String title, String firstHint,
+                                        String secondHint, Double firstValue,
+                                        Double secondValue, boolean signed) {
+        form.addView(label(title, 10, MUTED, true), margins(-1, -2, 0, 4, 0, 3));
+        LinearLayout row = horizontal();
+        EditText first = screenerInput(firstHint, firstValue, signed);
+        EditText second = screenerInput(secondHint, secondValue, signed);
+        row.addView(first, new LinearLayout.LayoutParams(0, dp(44), 1));
+        LinearLayout.LayoutParams secondParams = new LinearLayout.LayoutParams(0, dp(44), 1);
+        secondParams.setMargins(dp(7), 0, 0, 0);
+        row.addView(second, secondParams);
+        form.addView(row, margins(-1, dp(44), 0, 0, 0, 5));
+        return new EditText[]{first, second};
+    }
+
+    private EditText screenerInput(String hint, Double value, boolean signed) {
+        EditText input = new EditText(this);
+        disableForceDark(input);
+        input.setSingleLine(true);
+        input.setTextSize(12);
+        input.setTextColor(TEXT);
+        input.setHintTextColor(MUTED);
+        input.setHint(hint);
+        input.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL
+                | (signed ? InputType.TYPE_NUMBER_FLAG_SIGNED : 0));
+        input.setPadding(dp(11), 0, dp(11), 0);
+        input.setBackground(rounded(PANEL_LIGHT, 10, BORDER));
+        if (value != null) input.setText(format(value));
+        return input;
+    }
+
+    private Double optionalNumber(EditText input, String title) {
+        String text = input.getText().toString().trim().replace(",", "");
+        if (text.isEmpty()) return null;
+        try {
+            double value = Double.parseDouble(text);
+            if (Double.isNaN(value) || Double.isInfinite(value)) throw new NumberFormatException();
+            return value;
+        } catch (NumberFormatException error) {
+            input.setError("Enter a valid " + title.toLowerCase(Locale.US));
+            throw new NumberFormatException("Enter a valid " + title.toLowerCase(Locale.US) + ".");
+        }
     }
 
     private void showStockComparison() {
@@ -2503,43 +2638,125 @@ public class MainActivity extends Activity {
         layout.addView(first, margins(-1, dp(44), 0, 8, 0, 8));
         layout.addView(label("Second stock", 10, MUTED, true));
         layout.addView(second, margins(-1, dp(44), 0, 8, 0, 8));
-        TextView result = label("Select two stocks to compare.", 12, TEXT, false);
-        layout.addView(result);
+        HorizontalScrollView tableScroll = new HorizontalScrollView(this);
+        tableScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout table = vertical();
+        tableScroll.addView(table, new HorizontalScrollView.LayoutParams(
+                dp(390), -2));
+        layout.addView(tableScroll, margins(-1, -2, 0, 8, 0, 0));
         scroll.addView(layout);
 
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Stock-to-stock comparison")
                 .setView(scroll)
-                .setPositiveButton("Compare", null)
+                .setPositiveButton("Done", null)
                 .setNegativeButton("Close", null)
                 .create();
         dialog.setOnShowListener(dialogInterface -> {
-            TextView button = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-            button.setOnClickListener(view -> {
-                int firstIndex = first.getSelectedItemPosition();
-                int secondIndex = second.getSelectedItemPosition();
-                if (firstIndex == secondIndex) {
-                    AppToast.makeText(this, "Choose two different stocks.",
-                            Toast.LENGTH_SHORT).show();
-                    return;
+            renderComparisonTable(table, choices.get(first.getSelectedItemPosition()),
+                    choices.get(second.getSelectedItemPosition()));
+            android.widget.AdapterView.OnItemSelectedListener update = new android.widget.AdapterView.OnItemSelectedListener() {
+                @Override public void onItemSelected(android.widget.AdapterView<?> parent,
+                                                      View view, int position, long id) {
+                    if (first.getSelectedItemPosition() == second.getSelectedItemPosition()) {
+                        table.removeAllViews();
+                        table.addView(emptyAdvancedCard("Choose two different stocks",
+                                "Select a different symbol in each column."));
+                        return;
+                    }
+                    renderComparisonTable(table, choices.get(first.getSelectedItemPosition()),
+                            choices.get(second.getSelectedItemPosition()));
                 }
-                Stock left = choices.get(firstIndex);
-                Stock right = choices.get(secondIndex);
-                result.setText(compareStocksText(left, right));
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setText("Done");
-            });
+                @Override public void onNothingSelected(android.widget.AdapterView<?> parent) {}
+            };
+            first.setOnItemSelectedListener(update);
+            second.setOnItemSelectedListener(update);
         });
         dialog.show();
     }
 
-    private String compareStocksText(Stock left, Stock right) {
-        return left.symbol + "  PKR " + format(left.current)
-                + "\nChange  " + formatPercent(left.change) + "%"
-                + "\nVolume  " + formatCompact(left.volume)
-                + "\n\n"
-                + right.symbol + "  PKR " + format(right.current)
-                + "\nChange  " + formatPercent(right.change) + "%"
-                + "\nVolume  " + formatCompact(right.volume);
+    private void renderComparisonTable(LinearLayout table, Stock left, Stock right) {
+        table.removeAllViews();
+        table.addView(comparisonRow("Metric", left.symbol, right.symbol, true));
+        table.addView(comparisonRow("Price", "PKR " + format(left.current),
+                "PKR " + format(right.current), false));
+        table.addView(comparisonRow("Today", formatPercent(left.change) + "%",
+                formatPercent(right.change) + "%", false));
+        table.addView(comparisonRow("Volume", formatCompact(left.volume),
+                formatCompact(right.volume), false));
+        table.addView(comparisonRow("1 month", historyReturn(left.symbol, 30),
+                historyReturn(right.symbol, 30), false));
+        table.addView(comparisonRow("3 months", historyReturn(left.symbol, 90),
+                historyReturn(right.symbol, 90), false));
+        table.addView(comparisonRow("1 year", historyReturn(left.symbol, 365),
+                historyReturn(right.symbol, 365), false));
+
+        PsxDataScraper.CompanyData leftData = loadCachedCompany(left.symbol);
+        PsxDataScraper.CompanyData rightData = loadCachedCompany(right.symbol);
+        table.addView(comparisonRow("P/E", fundamentalValue(leftData, "P/E", "P/E Ratio"),
+                fundamentalValue(rightData, "P/E", "P/E Ratio"), false));
+        table.addView(comparisonRow("EPS", fundamentalValue(leftData, "EPS"),
+                fundamentalValue(rightData, "EPS"), false));
+        table.addView(comparisonRow("Dividend yield", fundamentalValue(leftData, "Dividend Yield"),
+                fundamentalValue(rightData, "Dividend Yield"), false));
+        table.addView(comparisonRow("Dividend/share", fundamentalValue(leftData,
+                        "Dividend per Share", "Cash Dividend"),
+                fundamentalValue(rightData, "Dividend per Share", "Cash Dividend"), false));
+        table.addView(label("Returns use locally saved daily snapshots. Fundamentals appear after each company page has been loaded.",
+                9, MUTED, false), margins(-1, -2, 0, 7, 0, 0));
+    }
+
+    private LinearLayout comparisonRow(String title, String left, String right, boolean header) {
+        LinearLayout row = horizontal();
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(7), dp(header ? 9 : 8), dp(7), dp(header ? 9 : 8));
+        row.setBackground(rounded(header ? TEAL_SOFT : PANEL,
+                header ? 9 : 7, header ? TEAL_SOFT : BORDER));
+        TextView label = label(title, header ? 9 : 10,
+                header ? TEAL : MUTED, header);
+        row.addView(label, new LinearLayout.LayoutParams(dp(96), -2));
+        TextView leftValue = label(left, header ? 10 : 9, TEXT, true);
+        leftValue.setGravity(Gravity.CENTER);
+        row.addView(leftValue, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView rightValue = label(right, header ? 10 : 9, TEXT, true);
+        rightValue.setGravity(Gravity.CENTER);
+        row.addView(rightValue, new LinearLayout.LayoutParams(0, -2, 1));
+        return row;
+    }
+
+    private String fundamentalValue(PsxDataScraper.CompanyData data, String... metrics) {
+        if (data == null) return "Not cached";
+        String value = mapValue(data.quote, metrics);
+        if (value.isEmpty()) value = mapValue(data.fundamentals, metrics);
+        return value.isEmpty() ? "Not reported" : value;
+    }
+
+    private String historyReturn(String symbol, int days) {
+        JSONArray points = history.optJSONArray(symbol);
+        if (points == null || points.length() < 2) return "Insufficient history";
+        Calendar cutoff = Calendar.getInstance();
+        cutoff.add(Calendar.DAY_OF_YEAR, -days);
+        String firstDate = new SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                .format(cutoff.getTime());
+        double start = 0;
+        double end = 0;
+        int samples = 0;
+        for (int i = 0; i < points.length(); i++) {
+            JSONObject point = points.optJSONObject(i);
+            if (point == null) continue;
+            double price = point.optDouble("current", 0);
+            if (price <= 0) continue;
+            if (point.optString("date").compareTo(firstDate) >= 0) {
+                if (start == 0) start = price;
+                end = price;
+                samples++;
+            }
+        }
+        if (start <= 0 || end <= 0 || samples < 2) {
+            return "Insufficient history";
+        }
+        double performance = (end - start) / start * 100d;
+        return (performance > 0 ? "+" : "") + formatPercent(performance) + "%";
     }
 
     private void refreshAdvancedData(boolean showMessage) {
@@ -2652,6 +2869,9 @@ public class MainActivity extends Activity {
                         9, MUTED, false));
                 card.addView(label("Volume  " + index.volume + "   ·   Value  " + index.value,
                         9, MUTED, false), margins(-1, -2, 0, 4, 0, 0));
+                card.setOnClickListener(v -> showIndexDetails(index.code));
+                card.setClickable(true);
+                card.setFocusable(true);
                 advancedContent.addView(card, margins(-1, -2, 0, 0, 0, 8));
             }
             return;
@@ -2694,6 +2914,10 @@ public class MainActivity extends Activity {
                             + "   ·   Day low  " + found.low
                             + "   ·   Volume  " + found.volume,
                     9, MUTED, false));
+            String indexCode = found.code;
+            card.setOnClickListener(v -> showIndexDetails(indexCode));
+            card.setClickable(true);
+            card.setFocusable(true);
             advancedContent.addView(card, margins(-1, -2, 0, 0, 0, 8));
         }
         if (!hasIndex) {
@@ -2738,6 +2962,157 @@ public class MainActivity extends Activity {
         }
         advancedContent.addView(label("Locally calculated equal-weight average of cached stocks; not an official PSX sector index.",
                 9, MUTED, false), margins(-1, -2, 0, 2, 0, 0));
+    }
+
+    private void showIndexDetails(String indexCode) {
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout content = vertical();
+        content.setPadding(dp(16), dp(12), dp(16), dp(18));
+        content.addView(emptyAdvancedCard("Loading " + indexCode + " details",
+                "Fetching public constituents and historical prices from PSX."));
+        scroll.addView(content);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(indexCode + " index")
+                .setView(scroll)
+                .setPositiveButton("Close", null)
+                .create();
+        dialog.show();
+        executor.execute(() -> {
+            try {
+                PsxDataScraper.IndexDetail detail =
+                        PsxDataScraper.fetchIndexDetail(indexCode);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || !dialog.isShowing()) return;
+                    renderIndexDetails(content, detail, dialog);
+                });
+            } catch (IOException | RuntimeException error) {
+                Log.w("SafarPSX", "Could not load PSX index details for " + indexCode, error);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || !dialog.isShowing()) return;
+                    content.removeAllViews();
+                    content.addView(emptyAdvancedCard("Index details unavailable",
+                            error.getMessage() == null
+                                    ? "PSX could not return constituent data. Try again later."
+                                    : error.getMessage()));
+                });
+            }
+        });
+    }
+
+    private void renderIndexDetails(LinearLayout content, PsxDataScraper.IndexDetail detail,
+                                   AlertDialog dialog) {
+        content.removeAllViews();
+        LinearLayout summary = cardContainer();
+        summary.addView(label(detail.code + " constituents", 14, TEXT, true));
+        summary.addView(label(detail.constituents.size() + " stocks · Source: PSX Data Portal",
+                9, MUTED, false), margins(-1, -2, 0, 4, 0, 0));
+        content.addView(summary, margins(-1, -2, 0, 0, 0, 9));
+
+        LinearLayout historyCard = cardContainer();
+        historyCard.addView(label("Historical performance", 13, TEXT, true),
+                margins(-1, -2, 0, 0, 0, 6));
+        if (detail.history.isEmpty()) {
+            historyCard.addView(label(detail.historyError.isEmpty()
+                            ? "Historical index prices are not available from PSX right now."
+                            : "PSX history unavailable: " + detail.historyError,
+                    9, MUTED, false));
+        } else {
+            List<Double> values = new ArrayList<>();
+            List<String> labels = new ArrayList<>();
+            SimpleDateFormat dateFormat = new SimpleDateFormat("dd MMM", Locale.US);
+            for (PsxDataScraper.PricePoint point : detail.history) {
+                values.add(point.value);
+                long timestamp = point.timestamp < 100000000000L
+                        ? point.timestamp * 1000 : point.timestamp;
+                labels.add(dateFormat.format(new Date(timestamp)));
+            }
+            TrendChartView chart = new TrendChartView(this, TEAL);
+            chart.setData(values, labels);
+            historyCard.addView(chart, new LinearLayout.LayoutParams(-1, dp(185)));
+        }
+        content.addView(historyCard, margins(-1, -2, 0, 0, 0, 9));
+
+        List<PsxDataScraper.IndexConstituent> movers =
+                new ArrayList<>(detail.constituents);
+        Collections.sort(movers, (left, right) ->
+                Double.compare(right.changePercent, left.changePercent));
+        addIndexMoverSection(content, "Top movers", movers.subList(0,
+                Math.min(5, movers.size())), dialog);
+        Collections.reverse(movers);
+        addIndexMoverSection(content, "Top decliners", movers.subList(0,
+                Math.min(5, movers.size())), dialog);
+
+        LinearLayout constituents = cardContainer();
+        constituents.addView(label("Constituents", 13, TEXT, true),
+                margins(-1, -2, 0, 0, 0, 6));
+        for (PsxDataScraper.IndexConstituent row : detail.constituents) {
+            LinearLayout item = horizontal();
+            item.setGravity(Gravity.CENTER_VERTICAL);
+            item.setPadding(dp(3), dp(8), dp(3), dp(8));
+            LinearLayout identity = vertical();
+            identity.addView(label(row.symbol, 10, TEXT, true));
+            identity.addView(label(row.name, 8, MUTED, false));
+            item.addView(identity, new LinearLayout.LayoutParams(0, -2, 1));
+            item.addView(label("PKR " + format(row.current), 9, TEXT, true),
+                    margins(-2, -2, 0, 0, 7, 0));
+            item.addView(label((row.changePercent > 0 ? "+" : "")
+                            + formatPercentPrecise(row.changePercent) + "%",
+                    9, row.changePercent >= 0 ? GREEN : RED, true));
+            Stock stock = findStock(row.symbol);
+            if (stock == null) {
+                stock = new Stock();
+                stock.symbol = row.symbol;
+                stock.name = row.name;
+                stock.current = row.current;
+                stock.change = row.changePercent;
+            }
+            Stock selected = stock;
+            item.setOnClickListener(v -> {
+                dialog.dismiss();
+                openStockDetails(selected);
+            });
+            item.setClickable(true);
+            item.setFocusable(true);
+            constituents.addView(item);
+            View divider = new View(this);
+            divider.setBackgroundColor(BORDER);
+            constituents.addView(divider, new LinearLayout.LayoutParams(-1, dp(1)));
+        }
+        content.addView(constituents, margins(-1, -2, 0, 0, 0, 8));
+    }
+
+    private void addIndexMoverSection(LinearLayout content, String title,
+                                      List<PsxDataScraper.IndexConstituent> rows,
+                                      AlertDialog dialog) {
+        LinearLayout card = cardContainer();
+        card.addView(label(title, 13, TEXT, true),
+                margins(-1, -2, 0, 0, 0, 5));
+        for (PsxDataScraper.IndexConstituent row : rows) {
+            LinearLayout item = horizontal();
+            item.setGravity(Gravity.CENTER_VERTICAL);
+            item.addView(label(row.symbol, 10, TEXT, true),
+                    new LinearLayout.LayoutParams(0, -2, 1));
+            item.addView(label(row.name, 8, MUTED, false),
+                    new LinearLayout.LayoutParams(0, -2, 2));
+            item.addView(label((row.changePercent > 0 ? "+" : "")
+                            + formatPercentPrecise(row.changePercent) + "%",
+                    9, row.changePercent >= 0 ? GREEN : RED, true));
+            Stock stock = findStock(row.symbol);
+            if (stock == null) {
+                stock = new Stock();
+                stock.symbol = row.symbol;
+                stock.name = row.name;
+                stock.current = row.current;
+                stock.change = row.changePercent;
+            }
+            Stock selected = stock;
+            item.setOnClickListener(v -> {
+                dialog.dismiss();
+                openStockDetails(selected);
+            });
+            card.addView(item, margins(-1, dp(34), 0, 0, 0, 0));
+        }
+        content.addView(card, margins(-1, -2, 0, 0, 0, 8));
     }
 
     private void renderAdvancedIPOs() {
@@ -3611,6 +3986,8 @@ public class MainActivity extends Activity {
         marketScroll.setVisibility(View.GONE);
         dividendScroll.setVisibility(View.GONE);
         alertsScroll.setVisibility(View.GONE);
+        toolsScroll.setVisibility(View.GONE);
+        advancedScroll.setVisibility(View.GONE);
         stockDetailScroll.setVisibility(View.VISIBLE);
         stockDetailScroll.scrollTo(0, 0);
         updateNavigationStyles(detailOriginTab);
@@ -4045,41 +4422,71 @@ public class MainActivity extends Activity {
         LinearLayout card = cardContainer();
         card.addView(label("PSX price history", 13, TEXT, true), margins(-1, -2, 0, 0, 0, 8));
         LinearLayout ranges = horizontal();
+        TextView selectedRangeChip = null;
         String[] rangeNames = {"1m", "5m", "15m", "1H", "1D", "1M", "6M", "YTD", "1Y", "3Y", "5Y"};
         for (String range : rangeNames) {
             boolean selected = range.equals(selectedChartRange);
-            TextView chip = buttonText(range, selected ? TEAL_SOFT : PANEL_LIGHT,
-                    selected ? TEAL : MUTED);
-            chip.setTextSize(9);
-            chip.setPadding(dp(8), dp(6), dp(8), dp(6));
+            TextView chip = buttonText(range, selected ? TEAL : PANEL_LIGHT,
+                    selected ? Color.WHITE : MUTED);
+            chip.setTextSize(10);
+            chip.setPadding(dp(10), dp(7), dp(10), dp(7));
+            if (selected) chip.setElevation(dp(2));
             chip.setOnClickListener(v -> {
                 selectedChartRange = range;
                 renderStockDetails();
             });
-            ranges.addView(chip, margins(-2, dp(31), 0, 0, 5, 0));
+            if (selected) selectedRangeChip = chip;
+            ranges.addView(chip, margins(-2, dp(36), 0, 0, 6, 0));
         }
-        card.addView(ranges, margins(-1, -2, 0, 0, 0, 8));
-        if (isIntradayRange()) {
+        HorizontalScrollView rangeScroll = new HorizontalScrollView(this);
+        rangeScroll.setHorizontalScrollBarEnabled(false);
+        rangeScroll.addView(ranges);
+        if (selectedRangeChip != null) {
+            TextView selectedChip = selectedRangeChip;
+            rangeScroll.post(() -> rangeScroll.smoothScrollTo(selectedChip.getLeft(), 0));
+        }
+        card.addView(rangeScroll, margins(-1, dp(40), 0, 0, 0, 7));
+
+        List<CandleChartView.Candle> candles = isIntradayRange()
+                ? intradayCandles() : Collections.emptyList();
+        List<Double> values = isIntradayRange() ? Collections.emptyList() : chartValues();
+        if (isIntradayRange() && !candles.isEmpty()) {
             CandleChartView chart = new CandleChartView(this);
-            chart.setData(intradayCandles());
+            chart.setData(candles);
+            card.addView(chart, new LinearLayout.LayoutParams(-1, dp(220)));
+        } else if (!isIntradayRange() && !values.isEmpty()) {
+            TrendChartView chart = new TrendChartView(this, TEAL);
+            chart.setData(values, chartLabels());
             card.addView(chart, new LinearLayout.LayoutParams(-1, dp(220)));
         } else {
-            TrendChartView chart = new TrendChartView(this, TEAL);
-            chart.setData(chartValues(), chartLabels());
-            card.addView(chart, new LinearLayout.LayoutParams(-1, dp(220)));
+            LinearLayout empty = vertical();
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(16), dp(18), dp(16), dp(18));
+            empty.setBackground(rounded(PANEL_LIGHT, 14, BORDER));
+            empty.addView(label("Chart data isn’t available", 13, TEXT, true));
+            String explanation = isIntradayRange()
+                    ? "PSX returned no intraday price points for this timeframe. Daily prices are not substituted for intraday candles."
+                    : "No PSX daily prices or saved history are available for this range yet.";
+            empty.addView(label(explanation, 10, MUTED, false),
+                    margins(-1, -2, 0, 4, 0, 0));
+            card.addView(empty, new LinearLayout.LayoutParams(-1, dp(150)));
         }
         String chartError = stockDetails == null ? ""
                 : (isIntradayRange()
                 ? stockDetails.intradayChartError : stockDetails.dailyChartError);
-        String note = stockDetails == null ? "Showing locally saved daily snapshots when available."
-                : isIntradayRange() && intradayCandles().isEmpty()
-                ? "PSX intraday candles unavailable: " + chartError
-                : chartValues().isEmpty() && !chartError.isEmpty()
-                ? "PSX chart data unavailable: " + chartError
+        String note = stockDetails == null ? "Waiting for PSX company data."
+                : isIntradayRange() && candles.isEmpty() && !chartError.isEmpty()
+                ? "PSX intraday data: " + chartError
+                : !isIntradayRange() && values.isEmpty() && !chartError.isEmpty()
+                ? "PSX daily data: " + chartError
                 : isIntradayRange()
                 ? "Source-derived interval candles from PSX intraday prices · may be delayed."
                 : "Source: PSX Data Portal · chart data may be delayed.";
         card.addView(label(note, 9, MUTED, false), margins(-1, -2, 0, 5, 0, 0));
+        if (!detailLoadError.isEmpty()) {
+            card.addView(label("Refresh issue: " + detailLoadError, 9, RED, false),
+                    margins(-1, -2, 0, 3, 0, 0));
+        }
         stockDetailContent.addView(card, margins(-1, -2, 0, 0, 0, 10));
     }
 
@@ -4087,7 +4494,6 @@ public class MainActivity extends Activity {
         if (stockDetails == null) return Collections.emptyList();
         List<PsxDataScraper.PricePoint> source = isIntradayRange()
                 ? stockDetails.intradayPrices : stockDetails.dailyPrices;
-        if (source.isEmpty() && isIntradayRange()) source = stockDetails.dailyPrices;
         long start = chartStartTime();
         List<PsxDataScraper.PricePoint> result = new ArrayList<>();
         for (PsxDataScraper.PricePoint point : source) {
@@ -4580,6 +4986,97 @@ public class MainActivity extends Activity {
             item.put("low52", low52);
             item.put("high52", high52);
             return item;
+        }
+
+        private static class ScreenerCriteria {
+            String sector = "";
+            Double minPrice;
+            Double maxPrice;
+            Double minVolume;
+            Double maxVolume;
+            Double minChange;
+            Double maxChange;
+            Double minPe;
+            Double maxPe;
+            Double minYield;
+            Double maxYield;
+
+            boolean needsFundamentals() {
+                return minPe != null || maxPe != null || minYield != null || maxYield != null;
+            }
+
+            boolean hasFilters() {
+                return !sector.isEmpty() || minPrice != null || maxPrice != null
+                        || minVolume != null || maxVolume != null
+                        || minChange != null || maxChange != null
+                        || minPe != null || maxPe != null
+                        || minYield != null || maxYield != null;
+            }
+
+            boolean isValid() {
+                return inOrder(minPrice, maxPrice) && inOrder(minVolume, maxVolume)
+                        && inOrder(minChange, maxChange) && inOrder(minPe, maxPe)
+                        && inOrder(minYield, maxYield);
+            }
+
+            boolean matches(Stock stock, PsxDataScraper.CompanyData company) {
+                if (!sector.isEmpty() && !sector.equalsIgnoreCase(stock.sector)) return false;
+                if (!within(stock.current, minPrice, maxPrice)
+                        || !within(stock.volume, minVolume, maxVolume)
+                        || !within(stock.change, minChange, maxChange)) return false;
+                if (!needsFundamentals()) return true;
+                if (company == null) return false;
+                Double pe = metric(company, "P/E", "P/E Ratio", "P/E Ratio (TTM)");
+                Double yield = metric(company, "Dividend Yield", "Dividend Yield (%)");
+                return within(pe, minPe, maxPe) && within(yield, minYield, maxYield);
+            }
+
+            private Double metric(PsxDataScraper.CompanyData company, String... hints) {
+                String value = "";
+                for (String hint : hints) {
+                    for (Map.Entry<String, String> entry : company.quote.entrySet()) {
+                        if (entry.getKey().equalsIgnoreCase(hint)
+                                || entry.getKey().toLowerCase(Locale.US).contains(hint.toLowerCase(Locale.US))) {
+                            value = entry.getValue();
+                            break;
+                        }
+                    }
+                    if (!value.isEmpty()) break;
+                }
+                if (value.isEmpty()) {
+                    for (String hint : hints) {
+                        for (Map.Entry<String, String> entry : company.fundamentals.entrySet()) {
+                            if (entry.getKey().equalsIgnoreCase(hint)
+                                    || entry.getKey().toLowerCase(Locale.US).contains(hint.toLowerCase(Locale.US))) {
+                                value = entry.getValue();
+                                break;
+                            }
+                        }
+                        if (!value.isEmpty()) break;
+                    }
+                }
+                if (value.isEmpty()) return null;
+                String cleaned = value.replace(",", "").replace("%", "").replace("x", "")
+                        .replace("X", "").replace("(", "-").replace(")", "").trim();
+                try {
+                    return Double.parseDouble(cleaned);
+                } catch (NumberFormatException ignored) {
+                    return null;
+                }
+            }
+
+            private boolean within(double value, Double min, Double max) {
+                return (min == null || value >= min) && (max == null || value <= max);
+            }
+
+            private boolean within(Double value, Double min, Double max) {
+                if (min == null && max == null) return true;
+                return value != null && within(value.doubleValue(), min, max);
+            }
+
+            private boolean inOrder(Double min, Double max) {
+                return min == null || max == null || min <= max;
+            }
         }
 
         static Stock fromJson(JSONObject item) {

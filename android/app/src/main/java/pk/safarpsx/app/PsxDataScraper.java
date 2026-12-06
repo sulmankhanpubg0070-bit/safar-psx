@@ -84,6 +84,62 @@ final class PsxDataScraper {
         return data;
     }
 
+    static IndexDetail fetchIndexDetail(String rawCode) throws IOException {
+        String code = rawCode == null ? "" : rawCode.trim().toUpperCase(Locale.US);
+        if (!code.matches("[A-Z0-9]{2,12}")) {
+            throw new IOException("The PSX index code is invalid.");
+        }
+
+        Document page = fetchPublicPage(BASE_URL + "/indices/" + code);
+        Element table = page.selectFirst("table");
+        if (table == null) throw new IOException("PSX index constituents were not found.");
+        IndexDetail detail = new IndexDetail();
+        detail.code = code;
+        for (Element row : table.select("tbody tr")) {
+            Elements cells = row.select("td");
+            if (cells.size() < 6) continue;
+            Element symbolLink = cells.get(0).selectFirst("a[href]");
+            IndexConstituent constituent = new IndexConstituent();
+            constituent.symbol = symbolLink == null ? text(cells.get(0)) : text(symbolLink);
+            constituent.name = text(cells.get(1));
+            constituent.current = numericCell(cells.get(3));
+            constituent.changePercent = numericCell(cells.get(5));
+            if (!constituent.symbol.isEmpty()) detail.constituents.add(constituent);
+        }
+        if (detail.constituents.isEmpty()) {
+            throw new IOException("PSX returned no constituents for " + code + ".");
+        }
+
+        try {
+            Connection.Response home = Jsoup.connect(HOME_URL)
+                    .userAgent(USER_AGENT)
+                    .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                    .header("Accept-Language", "en-PK,en;q=0.9")
+                    .timeout(20000)
+                    .execute();
+            String requestId = match(home.body(), "\"_k\"\\s*:\\s*\"([^\"]+)\"");
+            if (requestId.isEmpty()) throw new IOException("PSX request token was missing.");
+            detail.history = fetchPriceSeries(code, "eod", requestId, home.cookies(),
+                    BASE_URL + "/indices/" + code);
+        } catch (IOException error) {
+            detail.historyError = error.getMessage() == null
+                    ? "PSX index history is currently unavailable." : error.getMessage();
+        }
+        detail.updatedAt = System.currentTimeMillis();
+        return detail;
+    }
+
+    private static double numericCell(Element cell) {
+        if (cell == null) return 0;
+        String ordered = cell.attr("data-order");
+        String value = ordered.isEmpty() ? text(cell) : ordered;
+        try {
+            return Double.parseDouble(value.replace(",", "").replace("%", "").trim());
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
+    }
+
     private static Document fetchPublicPage(String url) throws IOException {
         return Jsoup.connect(url)
                 .userAgent(USER_AGENT)
@@ -432,6 +488,21 @@ final class PsxDataScraper {
             value.put("ipos", eligibleScripsToJson(ipos));
             value.put("futures", eligibleScripsToJson(futures));
             return value;
+        }
+
+        static final class IndexDetail {
+            String code = "";
+            String historyError = "";
+            long updatedAt;
+            final List<IndexConstituent> constituents = new ArrayList<>();
+            List<PricePoint> history = new ArrayList<>();
+        }
+
+        static final class IndexConstituent {
+            String symbol = "";
+            String name = "";
+            double current;
+            double changePercent;
         }
 
         static AdvancedData fromJson(JSONObject value) {
