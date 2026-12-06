@@ -30,6 +30,7 @@ import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
@@ -169,6 +170,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            getWindow().setDecorFitsSystemWindows(false);
+        }
         disableForceDark(getWindow().getDecorView());
         getWindow().setStatusBarColor(NAVY_DARK);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -338,10 +342,15 @@ public class MainActivity extends Activity {
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(16), dp(10), dp(14), dp(4));
 
-        TextView brandMark = label("SP", 12, Color.rgb(94, 234, 212), true);
-        brandMark.setGravity(Gravity.CENTER);
-        brandMark.setBackground(rounded(Color.argb(35, 255, 255, 255), 10, Color.argb(70, 255, 255, 255)));
-        header.addView(brandMark, margins(dp(30), dp(30), 0, 0, 8, 0));
+        ImageView brandLogo = new ImageView(this);
+        disableForceDark(brandLogo);
+        brandLogo.setImageResource(R.drawable.ic_launcher_native);
+        brandLogo.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        brandLogo.setContentDescription("Safar PSX logo");
+        brandLogo.setBackground(rounded(Color.argb(35, 255, 255, 255), 10,
+                Color.argb(70, 255, 255, 255)));
+        brandLogo.setClipToOutline(true);
+        header.addView(brandLogo, margins(dp(42), dp(42), 0, 0, 8, 0));
 
         LinearLayout brand = vertical();
         LinearLayout brandName = horizontal();
@@ -400,9 +409,11 @@ public class MainActivity extends Activity {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 Insets statusInsets = insets.getInsets(
                         WindowInsets.Type.statusBars() | WindowInsets.Type.displayCutout());
-                Insets navigationInsets = insets.getInsets(WindowInsets.Type.navigationBars());
+                Insets navigationInsets = insets.getInsetsIgnoringVisibility(
+                        WindowInsets.Type.navigationBars());
+                Insets gestureInsets = insets.getInsets(WindowInsets.Type.systemGestures());
                 topInset = statusInsets.top;
-                bottomInset = navigationInsets.bottom;
+                bottomInset = Math.max(navigationInsets.bottom, gestureInsets.bottom);
             } else {
                 topInset = insets.getSystemWindowInsetTop();
                 bottomInset = insets.getSystemWindowInsetBottom();
